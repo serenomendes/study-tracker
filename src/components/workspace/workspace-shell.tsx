@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CitationChip,
   ResourceDock,
@@ -12,28 +12,35 @@ import ImportPlaylistDialog, {
 } from "./import-playlist-dialog";
 import styles from "./workspace-shell.module.css";
 
-const sampleLessons = [
-  { number: "01", title: "Introdução à biologia", duration: "12:48", done: true },
-  { number: "02", title: "Organização celular", duration: "18:32", active: true },
-  { number: "03", title: "Membrana plasmática", duration: "21:06" },
-  { number: "04", title: "Organelas celulares", duration: "16:54" },
-  { number: "05", title: "Divisão celular", duration: "24:10" },
-];
-
-type WorkspacePlaylist = Omit<ImportedPlaylist, "totalLessons"> & {
-  totalLessons: number | null;
-  kind: "sample" | "imported" | "existing";
+type WorkspacePlaylist = {
+  id: string;
+  youtubePlaylistId: string;
+  title: string;
+  channelTitle: string | null;
+  lessonCount: number | null;
 };
 
-const samplePlaylist: WorkspacePlaylist = {
-  id: "sample-playlist",
-  youtubePlaylistId: "PL-EXAMPLE",
-  title: "Biologia para ENEM",
-  channelTitle: "Canal Aprendendo",
-  thumbnailUrl: null,
-  totalLessons: 12,
-  kind: "sample",
+type PlaylistLesson = {
+  id: string;
+  youtubeVideoId: string;
+  title: string;
+  position: number;
+  durationSeconds: number;
+  status: "available";
 };
+
+type LessonPlaylist = Omit<WorkspacePlaylist, "lessonCount">;
+type LoadState = "idle" | "loading" | "ready" | "error";
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+class HttpStatusError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed with status ${status}`);
+  }
+}
 
 const railItems = [
   { icon: "▣", label: "Playlists", active: true },
@@ -43,44 +50,278 @@ const railItems = [
   { icon: "✧", label: "Insights" },
 ];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parsePlaylists(value: unknown): WorkspacePlaylist[] {
+  if (!isRecord(value) || !Array.isArray(value.playlists)) {
+    throw new Error("Invalid playlist response");
+  }
+
+  return value.playlists.map((item: unknown) => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== "string" ||
+      typeof item.youtubePlaylistId !== "string" ||
+      typeof item.title !== "string" ||
+      (typeof item.channelTitle !== "string" && item.channelTitle !== null) ||
+      !isNonNegativeInteger(item.lessonCount)
+    ) {
+      throw new Error("Invalid playlist response");
+    }
+
+    return {
+      id: item.id,
+      youtubePlaylistId: item.youtubePlaylistId,
+      title: item.title,
+      channelTitle: item.channelTitle,
+      lessonCount: item.lessonCount,
+    };
+  });
+}
+
+function parseLessonPlaylist(value: unknown): LessonPlaylist {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.youtubePlaylistId !== "string" ||
+    typeof value.title !== "string" ||
+    (typeof value.channelTitle !== "string" && value.channelTitle !== null)
+  ) {
+    throw new Error("Invalid playlist details response");
+  }
+
+  return {
+    id: value.id,
+    youtubePlaylistId: value.youtubePlaylistId,
+    title: value.title,
+    channelTitle: value.channelTitle,
+  };
+}
+
+function parseLessons(value: unknown): {
+  playlist: LessonPlaylist;
+  lessons: PlaylistLesson[];
+} {
+  if (!isRecord(value) || !Array.isArray(value.lessons)) {
+    throw new Error("Invalid lessons response");
+  }
+
+  const playlist = parseLessonPlaylist(value.playlist);
+  const lessons: PlaylistLesson[] = value.lessons.map((item: unknown) => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== "string" ||
+      typeof item.youtubeVideoId !== "string" ||
+      typeof item.title !== "string" ||
+      !isNonNegativeInteger(item.position) ||
+      !isNonNegativeInteger(item.durationSeconds) ||
+      item.status !== "available"
+    ) {
+      throw new Error("Invalid lessons response");
+    }
+
+    return {
+      id: item.id,
+      youtubeVideoId: item.youtubeVideoId,
+      title: item.title,
+      position: item.position,
+      durationSeconds: item.durationSeconds,
+      status: "available",
+    };
+  });
+
+  return { playlist, lessons };
+}
+
+function formatDuration(durationSeconds: number): string {
+  const hours = Math.floor(durationSeconds / 3600);
+  const minutes = Math.floor((durationSeconds % 3600) / 60);
+  const seconds = durationSeconds % 60;
+
+  if (hours > 0) {
+    return [hours, minutes, seconds]
+      .map((part) => String(part).padStart(2, "0"))
+      .join(":");
+  }
+
+  return [minutes, seconds]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+function formatPosition(position: number): string {
+  return String(position + 1).padStart(2, "0");
+}
+
+function getLessonsErrorMessage(error: unknown): string {
+  if (error instanceof HttpStatusError) {
+    if (error.status === 400) {
+      return "O identificador desta playlist é inválido.";
+    }
+    if (error.status === 404) {
+      return "Esta playlist não foi encontrada. Atualize a lista e tente novamente.";
+    }
+  }
+
+  return "Não foi possível carregar as aulas desta playlist. Tente novamente.";
+}
+
 export default function WorkspaceShell() {
   const [railCollapsed, setRailCollapsed] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
-  const [playlists, setPlaylists] = useState<WorkspacePlaylist[]>([
-    samplePlaylist,
-  ]);
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState(
-    samplePlaylist.id,
+  const [playlists, setPlaylists] = useState<WorkspacePlaylist[]>([]);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
+    null,
   );
-  const [selectedLesson, setSelectedLesson] = useState<string | null>("02");
+  const [lessons, setLessons] = useState<PlaylistLesson[]>([]);
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const [playlistsState, setPlaylistsState] = useState<LoadState>("loading");
+  const [lessonsState, setLessonsState] = useState<LoadState>("idle");
+  const [lessonsError, setLessonsError] = useState<string | null>(null);
+  const [playlistsReloadKey, setPlaylistsReloadKey] = useState(0);
+  const [lessonsReloadKey, setLessonsReloadKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+
   const selectedPlaylist =
-    playlists.find((playlist) => playlist.id === selectedPlaylistId) ??
-    samplePlaylist;
-  const isSamplePlaylist = selectedPlaylist.kind === "sample";
-  const selectedLessonDetails = isSamplePlaylist
-    ? sampleLessons.find((lesson) => lesson.number === selectedLesson)
-    : undefined;
+    playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
+  const selectedLesson =
+    lessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadPlaylists() {
+      setPlaylistsState("loading");
+
+      try {
+        const response = await fetch("/api/playlists", {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new HttpStatusError(response.status);
+        }
+
+        const result = parsePlaylists(await response.json());
+        if (!active) {
+          return;
+        }
+
+        setPlaylists(result);
+        setPlaylistsState("ready");
+        setSelectedPlaylistId((current) => {
+          if (current && result.some((playlist) => playlist.id === current)) {
+            return current;
+          }
+          return result[0]?.id ?? null;
+        });
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setPlaylistsState("error");
+        }
+      }
+    }
+
+    void loadPlaylists();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playlistsReloadKey]);
+
+  useEffect(() => {
+    if (!selectedPlaylistId) {
+      return;
+    }
+    const playlistId: string = selectedPlaylistId;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadLessons() {
+      setLessons([]);
+      setSelectedLessonId(null);
+      setLessonsState("loading");
+      setLessonsError(null);
+
+      try {
+        const response = await fetch(
+          `/api/playlists/${encodeURIComponent(playlistId)}/lessons`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new HttpStatusError(response.status);
+        }
+
+        const result = parseLessons(await response.json());
+        if (!active || result.playlist.id !== playlistId) {
+          return;
+        }
+
+        setPlaylists((current) =>
+          current.map((playlist) =>
+            playlist.id === result.playlist.id
+              ? {
+                  ...playlist,
+                  ...result.playlist,
+                  lessonCount: result.lessons.length,
+                }
+              : playlist,
+          ),
+        );
+        setLessons(result.lessons);
+        setLessonsState("ready");
+      } catch (error) {
+        if (active && !controller.signal.aborted) {
+          setLessonsError(getLessonsErrorMessage(error));
+          setLessonsState("error");
+        }
+      }
+    }
+
+    void loadLessons();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedPlaylistId, lessonsReloadKey]);
 
   function showPlannedSpec(spec: string) {
     setNotice(`${spec} será disponibilizada em uma próxima etapa.`);
   }
 
   function selectPlaylist(playlist: WorkspacePlaylist) {
+    if (playlist.id === selectedPlaylistId) {
+      setLessonsReloadKey((key) => key + 1);
+      return;
+    }
+
     setSelectedPlaylistId(playlist.id);
-    setSelectedLesson(playlist.kind === "sample" ? "02" : null);
+    setSelectedLessonId(null);
   }
 
   function handlePlaylistImported(playlist: ImportedPlaylist) {
     setPlaylists((current) => [
-      { ...playlist, kind: "imported" },
+      {
+        id: playlist.id,
+        youtubePlaylistId: playlist.youtubePlaylistId,
+        title: playlist.title,
+        channelTitle: playlist.channelTitle,
+        lessonCount: playlist.totalLessons,
+      },
       ...current.filter((item) => item.id !== playlist.id),
     ]);
     setSelectedPlaylistId(playlist.id);
-    setSelectedLesson(null);
+    setSelectedLessonId(null);
     setImportDialogOpen(false);
-    setNotice(`${playlist.title} foi importada com ${playlist.totalLessons} aulas.`);
+    setNotice(
+      `${playlist.title} foi importada com ${playlist.totalLessons} aulas.`,
+    );
+    setPlaylistsReloadKey((key) => key + 1);
+    setLessonsReloadKey((key) => key + 1);
   }
 
   function handleOpenExistingPlaylist(playlistId: string) {
@@ -92,18 +333,18 @@ export default function WorkspaceShell() {
           youtubePlaylistId: "",
           title: "Playlist existente",
           channelTitle: null,
-          thumbnailUrl: null,
-          totalLessons: null,
-          kind: "existing",
+          lessonCount: null,
         },
         ...current,
       ]);
     }
 
     setSelectedPlaylistId(playlistId);
-    setSelectedLesson(null);
+    setSelectedLessonId(null);
     setImportDialogOpen(false);
     setNotice("Playlist existente selecionada.");
+    setPlaylistsReloadKey((key) => key + 1);
+    setLessonsReloadKey((key) => key + 1);
   }
 
   return (
@@ -200,12 +441,49 @@ export default function WorkspaceShell() {
               <span className={styles.cardEyebrow}>SEU WORKSPACE</span>
               <h1>Playlists</h1>
             </div>
-            <button className={styles.iconButton} type="button" aria-label="Adicionar playlist">
+            <button
+              className={styles.iconButton}
+              type="button"
+              aria-label="Adicionar playlist"
+              onClick={() => setImportDialogOpen(true)}
+            >
               +
             </button>
           </div>
 
           <div className={styles.playlistCollection} aria-label="Playlists">
+            {playlistsState === "loading" && (
+              <p className={styles.loadMessage} role="status">
+                Carregando playlists…
+              </p>
+            )}
+            {playlistsState === "error" && (
+              <div className={styles.loadError} role="status">
+                <span>Não foi possível carregar as playlists.</span>
+                <button
+                  className={styles.retryButton}
+                  type="button"
+                  aria-label="Recarregar playlists"
+                  onClick={() => setPlaylistsReloadKey((key) => key + 1)}
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            )}
+            {playlistsState === "ready" && playlists.length === 0 && (
+              <div className={styles.listEmptyState}>
+                <strong>Nenhuma playlist no workspace</strong>
+                <p>Importe uma playlist pública para começar a estudar.</p>
+                <button
+                  className={styles.specCta}
+                  type="button"
+                  aria-label="Importar sua primeira playlist"
+                  onClick={() => setImportDialogOpen(true)}
+                >
+                  Importar playlist
+                </button>
+              </div>
+            )}
             {playlists.map((playlist) => (
               <button
                 key={playlist.id}
@@ -214,212 +492,255 @@ export default function WorkspaceShell() {
                 aria-pressed={selectedPlaylistId === playlist.id}
                 onClick={() => selectPlaylist(playlist)}
               >
-                <span className={styles.playlistArtwork} aria-hidden="true">
-                  {playlist.kind === "sample" ? "BIO" : "YT"}
-                </span>
+                <span className={styles.playlistArtwork} aria-hidden="true">YT</span>
                 <span className={styles.playlistSummary}>
                   <strong>{playlist.title}</strong>
-                  <small>
-                    {playlist.channelTitle ??
-                      (playlist.kind === "existing"
-                        ? "Playlist já cadastrada"
-                        : "YouTube")}
-                  </small>
+                  <small>{playlist.channelTitle?.trim() || "Canal não informado"}</small>
                 </span>
-                {playlist.totalLessons !== null && (
-                  <span className={`${styles.playlistLessonCount} ${styles.tabular}`}>
-                    {playlist.totalLessons}
-                  </span>
-                )}
+                <span className={`${styles.playlistLessonCount} ${styles.tabular}`}>
+                  {playlist.lessonCount ?? "—"}
+                </span>
               </button>
             ))}
           </div>
 
-          <div className={styles.lessonSectionHeader}>
-            <span>AULAS</span>
-            <span className={`${styles.lessonCount} ${styles.tabular}`}>
-              {selectedPlaylist.totalLessons ?? "—"}
-            </span>
-          </div>
+          {selectedPlaylist && (
+            <>
+              <div className={styles.lessonSectionHeader}>
+                <span>AULAS</span>
+                <span className={`${styles.lessonCount} ${styles.tabular}`}>
+                  {selectedPlaylist.lessonCount ?? "—"}
+                </span>
+              </div>
 
-          {isSamplePlaylist ? (
-            <div className={styles.lessonList}>
-              {sampleLessons.map((lesson) => (
-                <button
-                  key={lesson.number}
-                  className={`${styles.lessonItem} ${selectedLesson === lesson.number ? styles.lessonItemActive : ""}`}
-                  type="button"
-                  onClick={() => setSelectedLesson(lesson.number)}
-                >
-                  <span className={`${styles.lessonNumber} ${styles.tabular}`}>
-                    {lesson.done ? <span className={styles.lessonDone}>✓</span> : lesson.number}
-                  </span>
-                  <span className={styles.lessonInfo}>
-                    <strong>{lesson.title}</strong>
-                    <small className={styles.tabular}>{lesson.duration}</small>
-                  </span>
-                  {selectedLesson === lesson.number && (
-                    <span className={styles.nowPlaying} aria-label="Aula selecionada" />
+              {lessonsState === "loading" && (
+                <p className={styles.loadMessage} role="status">
+                  Carregando aulas…
+                </p>
+              )}
+              {lessonsState === "error" && (
+                <>
+                  <div className={styles.loadError} role="alert">
+                    <span>{lessonsError}</span>
+                    <button
+                      className={styles.retryButton}
+                      type="button"
+                      onClick={() => setLessonsReloadKey((key) => key + 1)}
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                  {selectedPlaylist.lessonCount !== null && (
+                    <div className={styles.importedLessonsSummary} role="status">
+                      <span className={styles.importedLessonsIcon} aria-hidden="true">!</span>
+                      <strong>{selectedPlaylist.lessonCount} aulas importadas</strong>
+                      <small>Os títulos não puderam ser carregados. Tente novamente.</small>
+                    </div>
                   )}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className={styles.importedLessonsSummary} role="status">
-              <span className={styles.importedLessonsIcon} aria-hidden="true">✓</span>
-              <strong>
-                {selectedPlaylist.totalLessons === null
-                  ? "Playlist existente"
-                  : `${selectedPlaylist.totalLessons} aulas importadas`}
-              </strong>
-              <small>
-                Os títulos das aulas não são retornados pela resposta de importação.
-              </small>
-            </div>
-          )}
-
-          {isSamplePlaylist && (
-            <div className={styles.progressCard}>
-              <div className={styles.progressHeader}>
-                <span>Seu progresso</span>
-                <strong className={styles.tabular}>8 / 12</strong>
-              </div>
-              <div className={styles.progressTrack}>
-                <span />
-              </div>
-              <small>Você está indo muito bem.</small>
-            </div>
+                </>
+              )}
+              {lessonsState === "ready" && lessons.length === 0 && (
+                <p className={styles.loadMessage}>
+                  Esta playlist ainda não tem aulas disponíveis.
+                </p>
+              )}
+              {lessonsState === "ready" && lessons.length > 0 && (
+                <div className={styles.lessonList}>
+                  {lessons.map((lesson) => (
+                    <button
+                      key={lesson.id}
+                      className={`${styles.lessonItem} ${selectedLessonId === lesson.id ? styles.lessonItemActive : ""}`}
+                      type="button"
+                      aria-label={`${formatPosition(lesson.position)} ${lesson.title} ${formatDuration(lesson.durationSeconds)}`}
+                      aria-pressed={selectedLessonId === lesson.id}
+                      onClick={() => setSelectedLessonId(lesson.id)}
+                    >
+                      <span className={`${styles.lessonNumber} ${styles.tabular}`}>
+                        {formatPosition(lesson.position)}
+                      </span>
+                      <span className={styles.lessonInfo}>
+                        <strong>{lesson.title}</strong>
+                        <small className={styles.tabular}>
+                          {formatDuration(lesson.durationSeconds)}
+                        </small>
+                      </span>
+                      {selectedLessonId === lesson.id && (
+                        <span className={styles.nowPlaying} aria-label="Aula selecionada" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </aside>
 
         <section className={styles.canvas} aria-label="Área de estudo">
-          <div className={styles.canvasTopline}>
-            <div className={styles.breadcrumbs}>
-              <span>{selectedPlaylist.title}</span>
-              <span aria-hidden="true">/</span>
-              <strong>
-                {isSamplePlaylist && selectedLesson
-                  ? `Aula ${selectedLesson}`
-                  : "Playlist"}
-              </strong>
-            </div>
-            <button className={styles.canvasMenu} type="button" aria-label="Mais opções da aula">
-              ···
-            </button>
-          </div>
+          {selectedPlaylist ? (
+            <>
+              <div className={styles.canvasTopline}>
+                <div className={styles.breadcrumbs}>
+                  <span>{selectedPlaylist.title}</span>
+                  <span aria-hidden="true">/</span>
+                  <strong>
+                    {selectedLesson
+                      ? `Aula ${formatPosition(selectedLesson.position)}`
+                      : "Playlist"}
+                  </strong>
+                </div>
+                <button className={styles.canvasMenu} type="button" aria-label="Mais opções da aula">
+                  ···
+                </button>
+              </div>
 
-          <div className={styles.canvasHeading}>
-            <div>
-              <p className={styles.lessonOverline}>
-                {isSamplePlaylist ? (
-                  <>MÓDULO 01 <span>•</span> CITOLOGIA</>
-                ) : (
-                  "PLAYLIST IMPORTADA"
+              <div className={styles.canvasHeading}>
+                <div>
+                  <p className={styles.lessonOverline}>
+                    {selectedLesson ? "AULA DA PLAYLIST" : "PLAYLIST IMPORTADA"}
+                  </p>
+                  <h2>{selectedLesson?.title ?? selectedPlaylist.title}</h2>
+                  <p className={styles.lessonByline}>
+                    {selectedLesson
+                      ? `${selectedPlaylist.channelTitle?.trim() || "Canal não informado"} · ${formatDuration(selectedLesson.durationSeconds)}`
+                      : `${selectedPlaylist.lessonCount ?? "—"} aulas na playlist selecionada`}
+                  </p>
+                </div>
+                {lessonsState !== "error" && (
+                  <SourceBadge
+                    status="submitted"
+                    scope={selectedLesson ? "Aula" : "Playlist"}
+                  />
                 )}
-              </p>
-              <h2>
-                {selectedLessonDetails?.title ?? selectedPlaylist.title}
-              </h2>
-              <p className={styles.lessonByline}>
-                {isSamplePlaylist
-                  ? "Uma visão geral dos fundamentos celulares"
-                  : `${selectedPlaylist.totalLessons ?? "—"} aulas na playlist selecionada`}
-              </p>
-            </div>
-            <SourceBadge
-              status={isSamplePlaylist ? "ready" : "submitted"}
-              scope={isSamplePlaylist ? "Aula" : "Playlist"}
-            />
-          </div>
+              </div>
 
-          {isSamplePlaylist ? (
-            <div className={styles.videoFrame}>
-              <div className={styles.videoGlow} />
-              <div className={styles.videoBrand}>APRENDENDO <span>TECH</span></div>
-              <button className={styles.playButton} type="button" aria-label="Reproduzir aula">
-                <span aria-hidden="true">▶</span>
-              </button>
-              <div className={styles.videoTitle}>
-                <span>AULA {selectedLesson}</span>
-                <strong>{selectedLessonDetails?.title}</strong>
-              </div>
-              <div className={`${styles.videoDuration} ${styles.tabular}`}>
-                {selectedLessonDetails?.duration ?? "--:--"}
-              </div>
-            </div>
-          ) : (
-            <div className={styles.importedPlaylistCanvas}>
-              <div className={styles.importedPlaylistArtwork} aria-hidden="true">
-                ✓
-              </div>
-              <div>
-                <span className={styles.cardEyebrow}>IMPORTAÇÃO CONCLUÍDA</span>
-                <strong>{selectedPlaylist.title}</strong>
-                <p>
-                  {selectedPlaylist.totalLessons ?? "—"} aulas foram adicionadas à
-                  lista. Selecione uma aula quando os detalhes estiverem disponíveis.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className={styles.canvasSectionHeader}>
-            <div>
-              <span className={styles.sectionIcon} aria-hidden="true">✎</span>
-              <h3>{isSamplePlaylist ? "Notas desta aula" : "Aulas importadas"}</h3>
-              <span className={`${styles.noteCount} ${styles.tabular}`}>
-                {isSamplePlaylist ? 0 : selectedPlaylist.totalLessons ?? "—"}
-              </span>
-            </div>
-            {isSamplePlaylist && (
-              <button
-                className={styles.smallAction}
-                type="button"
-                onClick={() => showPlannedSpec("02-lesson-notes")}
-              >
-                <span aria-hidden="true">＋</span> Nova nota
-              </button>
-            )}
-          </div>
-
-          <div className={styles.notesEmpty}>
-            <div className={styles.notesIllustration} aria-hidden="true">
-              <span>✎</span>
-              <i />
-              <i />
-              <i />
-            </div>
-            <div>
-              {isSamplePlaylist ? (
+              {selectedLesson ? (
                 <>
-                  <strong>Seu conhecimento começa com uma nota</strong>
-                  <p>Capture ideias, timestamps e conexões enquanto estuda.</p>
+                  <div className={styles.lessonVideoFrame}>
+                    <iframe
+                      title={`Player do YouTube: ${selectedLesson.title}`}
+                      src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(selectedLesson.youtubeVideoId)}`}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                    />
+                  </div>
+                  <a
+                    className={styles.lessonVideoLink}
+                    href={`https://www.youtube.com/watch?v=${encodeURIComponent(selectedLesson.youtubeVideoId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Abrir no YouTube
+                  </a>
+                </>
+              ) : lessonsState === "loading" ? (
+                <div className={styles.canvasLoadState} role="status">
+                  Carregando as aulas desta playlist…
+                </div>
+              ) : lessonsState === "error" ? (
+                <div className={styles.canvasLoadState}>
+                  Não foi possível carregar as aulas. Tente novamente na lista.
+                </div>
+              ) : lessons.length === 0 ? (
+                <div className={styles.canvasLoadState}>
+                  Esta playlist ainda não tem aulas disponíveis.
+                </div>
+              ) : (
+                <div className={styles.canvasLoadState}>
+                  Selecione uma aula na coluna à esquerda para começar.
+                </div>
+              )}
+
+              <div className={styles.canvasSectionHeader}>
+                <div>
+                  <span className={styles.sectionIcon} aria-hidden="true">✎</span>
+                  <h3>{selectedLesson ? "Notas desta aula" : "Anotações e timestamps"}</h3>
+                  <span className={`${styles.noteCount} ${styles.tabular}`}>0</span>
+                </div>
+                {selectedLesson && (
                   <button
-                    className={styles.specCta}
+                    className={styles.smallAction}
                     type="button"
                     onClick={() => showPlannedSpec("02-lesson-notes")}
                   >
-                    Planejado · 02-lesson-notes
+                    <span aria-hidden="true">＋</span> Nova nota
+                  </button>
+                )}
+              </div>
+
+              <div className={styles.notesEmpty}>
+                <div className={styles.notesIllustration} aria-hidden="true">
+                  <span>✎</span>
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <div>
+                  {selectedLesson ? (
+                    <>
+                      <strong>Seu conhecimento começa com uma nota</strong>
+                      <p>Capture ideias, timestamps e conexões enquanto estuda.</p>
+                      <button
+                        className={styles.specCta}
+                        type="button"
+                        onClick={() => showPlannedSpec("02-lesson-notes")}
+                      >
+                        Planejado · 02-lesson-notes
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Notas e timestamps da aula</strong>
+                      <p>Selecione uma aula para preparar suas anotações de estudo.</p>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className={styles.canvasFooter}>
+                <span><span className={styles.footerDot} /> Salvamento automático ativo</span>
+                <span className={styles.tabular}>Última atividade agora</span>
+              </div>
+            </>
+          ) : (
+            <div className={styles.workspaceEmptyState}>
+              <div className={styles.importedPlaylistArtwork} aria-hidden="true">▤</div>
+              {playlistsState === "loading" ? (
+                <>
+                  <span className={styles.cardEyebrow}>SEU WORKSPACE</span>
+                  <h2>Buscando suas playlists…</h2>
+                  <p>Estamos buscando suas playlists e aulas.</p>
+                </>
+              ) : playlistsState === "error" ? (
+                <>
+                  <span className={styles.cardEyebrow}>SEU WORKSPACE</span>
+                  <h2>Não foi possível carregar as playlists</h2>
+                  <p>Tente novamente. Nenhum detalhe técnico foi exibido.</p>
+                  <button
+                    className={styles.retryButton}
+                    type="button"
+                    onClick={() => setPlaylistsReloadKey((key) => key + 1)}
+                  >
+                    Tentar novamente
                   </button>
                 </>
               ) : (
                 <>
-                  <strong>
-                    {selectedPlaylist.totalLessons ?? "—"} aulas adicionadas
-                  </strong>
-                  <p>
-                    Os detalhes individuais das aulas não fazem parte da resposta
-                    deste endpoint.
-                  </p>
+                  <span className={styles.cardEyebrow}>COMECE A ESTUDAR</span>
+                  <h2>Seu workspace está vazio</h2>
+                  <p>Importe uma playlist pública do YouTube para organizar suas aulas.</p>
+                  <button
+                    className={styles.emptyImportButton}
+                    type="button"
+                    aria-label="Importar uma playlist"
+                    onClick={() => setImportDialogOpen(true)}
+                  >
+                    Importar sua primeira playlist
+                  </button>
                 </>
               )}
             </div>
-          </div>
-
-          <div className={styles.canvasFooter}>
-            <span><span className={styles.footerDot} /> Salvamento automático ativo</span>
-            <span className={styles.tabular}>Última atividade agora</span>
-          </div>
+          )}
         </section>
 
         {dockOpen ? (

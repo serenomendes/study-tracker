@@ -38,11 +38,55 @@ const successfulImport = {
   },
 };
 
+const importedPlaylistSummary = {
+  id: successfulImport.playlist.id,
+  youtubePlaylistId: successfulImport.playlist.youtubePlaylistId,
+  title: successfulImport.playlist.title,
+  channelTitle: successfulImport.playlist.channelTitle,
+  lessonCount: successfulImport.playlist.totalLessons,
+  createdAt: "2026-03-01T10:00:00.000Z",
+};
+
+const importedLessons = {
+  playlist: {
+    id: successfulImport.playlist.id,
+    youtubePlaylistId: successfulImport.playlist.youtubePlaylistId,
+    title: successfulImport.playlist.title,
+    channelTitle: successfulImport.playlist.channelTitle,
+  },
+  lessons: [
+    {
+      id: "lesson-1",
+      youtubeVideoId: "video-1",
+      title: "Aula importada com detalhes",
+      position: 0,
+      durationSeconds: 180,
+      status: "available",
+    },
+  ],
+};
+
 describe("workspace playlist import", () => {
-  it("posts the input and selects the playlist returned by a 201 response", async () => {
-    const fetchMock = vi.fn(async () =>
-      Response.json(successfulImport, { status: 201 }),
-    );
+  it("posts the input and loads the imported playlist lessons", async () => {
+    let playlistReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/playlists/import") {
+        return Response.json(successfulImport, { status: 201 });
+      }
+      if (String(input) === "/api/playlists") {
+        playlistReads += 1;
+        return Response.json({
+          playlists: playlistReads === 1 ? [] : [importedPlaylistSummary],
+        });
+      }
+      if (
+        String(input) ===
+        `/api/playlists/${successfulImport.playlist.id}/lessons`
+      ) {
+        return Response.json(importedLessons);
+      }
+      throw new Error(`Unexpected request: ${String(input)} ${init?.method ?? "GET"}`);
+    });
     vi.stubGlobal("fetch", fetchMock);
     openImportDialog();
     enterPlaylistUrl();
@@ -52,10 +96,13 @@ describe("workspace playlist import", () => {
     expect(await screen.findByText("Curso importado foi importada com 3 aulas."))
       .toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("button", { name: /Aula importada com detalhes/ }))
+      .toBeTruthy();
     expect(
       screen.getByRole("button", { name: /Curso importado/ }).getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getAllByText("3 aulas importadas").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/detalhes individuais das aulas não fazem parte/i))
+      .toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/playlists/import",
       expect.objectContaining({
@@ -122,7 +169,15 @@ describe("workspace playlist import", () => {
   );
 
   it("validates malformed playlist input before making the request", () => {
-    const fetchMock = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        throw new Error("Import request should not be sent");
+      }
+      if (String(input) === "/api/playlists") {
+        return Response.json({ playlists: [] });
+      }
+      return Response.json({ playlists: [] });
+    });
     vi.stubGlobal("fetch", fetchMock);
     openImportDialog();
     enterPlaylistUrl("https://example.com/playlist?list=PL987");
@@ -132,7 +187,9 @@ describe("workspace playlist import", () => {
     expect(
       screen.getByText("Insira um ID ou link válido de uma playlist do YouTube."),
     ).toBeTruthy();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+    ).toBe(false);
   });
 
   it("exposes the in-flight request as loading and disables resubmission", async () => {
