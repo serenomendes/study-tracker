@@ -15,3 +15,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+# AGENTS.md
+
+## Regras de Git e Fluxo
+- **PROIBIDO** fazer commit ou push direto na branch `main`.
+- Toda tarefa deve ser feita em uma branch própria (`feat/<spec>`, `fix/<desc>`, `docs/<desc>`).
+- Só considere a tarefa pronta após `npm run lint`, `npm run typecheck` e `npm test` passarem localmente.
+
+## Fluxo Spec-Driven + TDD
+1. Leia a spec correspondente em `docs/specs/` antes de escrever qualquer código.
+2. Primeiro escreva/atualize os testes unitários em `tests/unit/` e apresente-os para revisão.
+3. Somente após aprovação dos testes, implemente o código mínimo em `src/domain/` para fazê-los passar.
+4. Não altere testes aprovados sem autorização explícita.
+
+## Arquitetura
+- Mantenha regras de negócio puras e testáveis em `src/domain/` (sem importar Supabase ou Next.js).
+- Isole chamadas externas (Supabase, YouTube Data API) em `src/infra/`.
