@@ -24,7 +24,8 @@ jobs:
       - name: Configurar Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.54.11
+          token: ${{ github.token }}
 
       - name: Vincular projeto remoto
         env:
