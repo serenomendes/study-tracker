@@ -7,15 +7,33 @@ import {
   ResourceDock,
   SourceBadge,
 } from "./workspace-components";
+import ImportPlaylistDialog, {
+  type ImportedPlaylist,
+} from "./import-playlist-dialog";
 import styles from "./workspace-shell.module.css";
 
-const lessons = [
+const sampleLessons = [
   { number: "01", title: "Introdução à biologia", duration: "12:48", done: true },
   { number: "02", title: "Organização celular", duration: "18:32", active: true },
   { number: "03", title: "Membrana plasmática", duration: "21:06" },
   { number: "04", title: "Organelas celulares", duration: "16:54" },
   { number: "05", title: "Divisão celular", duration: "24:10" },
 ];
+
+type WorkspacePlaylist = Omit<ImportedPlaylist, "totalLessons"> & {
+  totalLessons: number | null;
+  kind: "sample" | "imported" | "existing";
+};
+
+const samplePlaylist: WorkspacePlaylist = {
+  id: "sample-playlist",
+  youtubePlaylistId: "PL-EXAMPLE",
+  title: "Biologia para ENEM",
+  channelTitle: "Canal Aprendendo",
+  thumbnailUrl: null,
+  totalLessons: 12,
+  kind: "sample",
+};
 
 const railItems = [
   { icon: "▣", label: "Playlists", active: true },
@@ -28,11 +46,64 @@ const railItems = [
 export default function WorkspaceShell() {
   const [railCollapsed, setRailCollapsed] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
-  const [selectedLesson, setSelectedLesson] = useState("02");
+  const [playlists, setPlaylists] = useState<WorkspacePlaylist[]>([
+    samplePlaylist,
+  ]);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState(
+    samplePlaylist.id,
+  );
+  const [selectedLesson, setSelectedLesson] = useState<string | null>("02");
   const [notice, setNotice] = useState("");
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const selectedPlaylist =
+    playlists.find((playlist) => playlist.id === selectedPlaylistId) ??
+    samplePlaylist;
+  const isSamplePlaylist = selectedPlaylist.kind === "sample";
+  const selectedLessonDetails = isSamplePlaylist
+    ? sampleLessons.find((lesson) => lesson.number === selectedLesson)
+    : undefined;
 
   function showPlannedSpec(spec: string) {
     setNotice(`${spec} será disponibilizada em uma próxima etapa.`);
+  }
+
+  function selectPlaylist(playlist: WorkspacePlaylist) {
+    setSelectedPlaylistId(playlist.id);
+    setSelectedLesson(playlist.kind === "sample" ? "02" : null);
+  }
+
+  function handlePlaylistImported(playlist: ImportedPlaylist) {
+    setPlaylists((current) => [
+      { ...playlist, kind: "imported" },
+      ...current.filter((item) => item.id !== playlist.id),
+    ]);
+    setSelectedPlaylistId(playlist.id);
+    setSelectedLesson(null);
+    setImportDialogOpen(false);
+    setNotice(`${playlist.title} foi importada com ${playlist.totalLessons} aulas.`);
+  }
+
+  function handleOpenExistingPlaylist(playlistId: string) {
+    const existing = playlists.find((playlist) => playlist.id === playlistId);
+    if (!existing) {
+      setPlaylists((current) => [
+        {
+          id: playlistId,
+          youtubePlaylistId: "",
+          title: "Playlist existente",
+          channelTitle: null,
+          thumbnailUrl: null,
+          totalLessons: null,
+          kind: "existing",
+        },
+        ...current,
+      ]);
+    }
+
+    setSelectedPlaylistId(playlistId);
+    setSelectedLesson(null);
+    setImportDialogOpen(false);
+    setNotice("Playlist existente selecionada.");
   }
 
   return (
@@ -57,7 +128,12 @@ export default function WorkspaceShell() {
             <span className={styles.syncDot} />
             <span>Sincronizado</span>
           </div>
-          <button className={styles.importButton} type="button">
+          <button
+            className={styles.importButton}
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setImportDialogOpen(true)}
+          >
             <span aria-hidden="true">＋</span>
             Importar playlist
           </button>
@@ -78,6 +154,15 @@ export default function WorkspaceShell() {
             ×
           </button>
         </div>
+      )}
+
+      {importDialogOpen && (
+        <ImportPlaylistDialog
+          open={importDialogOpen}
+          onClose={() => setImportDialogOpen(false)}
+          onImported={handlePlaylistImported}
+          onOpenExisting={handleOpenExistingPlaylist}
+        />
       )}
 
       <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${dockOpen ? "" : styles.dockCollapsed}`}>
@@ -120,58 +205,103 @@ export default function WorkspaceShell() {
             </button>
           </div>
 
-          <button className={styles.playlistSelect} type="button">
-            <span className={styles.playlistArtwork} aria-hidden="true">BIO</span>
-            <span className={styles.playlistSummary}>
-              <strong>Biologia para ENEM</strong>
-              <small>Canal Aprendendo</small>
-            </span>
-            <span className={styles.chevron} aria-hidden="true">⌄</span>
-          </button>
-
-          <div className={styles.lessonSectionHeader}>
-            <span>AULAS</span>
-            <span className={`${styles.lessonCount} ${styles.tabular}`}>12</span>
-          </div>
-
-          <div className={styles.lessonList}>
-            {lessons.map((lesson) => (
+          <div className={styles.playlistCollection} aria-label="Playlists">
+            {playlists.map((playlist) => (
               <button
-                key={lesson.number}
-                className={`${styles.lessonItem} ${selectedLesson === lesson.number ? styles.lessonItemActive : ""}`}
+                key={playlist.id}
+                className={`${styles.playlistSelect} ${selectedPlaylistId === playlist.id ? styles.playlistSelectActive : ""}`}
                 type="button"
-                onClick={() => setSelectedLesson(lesson.number)}
+                aria-pressed={selectedPlaylistId === playlist.id}
+                onClick={() => selectPlaylist(playlist)}
               >
-                <span className={`${styles.lessonNumber} ${styles.tabular}`}>
-                  {lesson.done ? <span className={styles.lessonDone}>✓</span> : lesson.number}
+                <span className={styles.playlistArtwork} aria-hidden="true">
+                  {playlist.kind === "sample" ? "BIO" : "YT"}
                 </span>
-                <span className={styles.lessonInfo}>
-                  <strong>{lesson.title}</strong>
-                  <small className={styles.tabular}>{lesson.duration}</small>
+                <span className={styles.playlistSummary}>
+                  <strong>{playlist.title}</strong>
+                  <small>
+                    {playlist.channelTitle ??
+                      (playlist.kind === "existing"
+                        ? "Playlist já cadastrada"
+                        : "YouTube")}
+                  </small>
                 </span>
-                {lesson.active && <span className={styles.nowPlaying} aria-label="Aula selecionada" />}
+                {playlist.totalLessons !== null && (
+                  <span className={`${styles.playlistLessonCount} ${styles.tabular}`}>
+                    {playlist.totalLessons}
+                  </span>
+                )}
               </button>
             ))}
           </div>
 
-          <div className={styles.progressCard}>
-            <div className={styles.progressHeader}>
-              <span>Seu progresso</span>
-              <strong className={styles.tabular}>8 / 12</strong>
-            </div>
-            <div className={styles.progressTrack}>
-              <span />
-            </div>
-            <small>Você está indo muito bem.</small>
+          <div className={styles.lessonSectionHeader}>
+            <span>AULAS</span>
+            <span className={`${styles.lessonCount} ${styles.tabular}`}>
+              {selectedPlaylist.totalLessons ?? "—"}
+            </span>
           </div>
+
+          {isSamplePlaylist ? (
+            <div className={styles.lessonList}>
+              {sampleLessons.map((lesson) => (
+                <button
+                  key={lesson.number}
+                  className={`${styles.lessonItem} ${selectedLesson === lesson.number ? styles.lessonItemActive : ""}`}
+                  type="button"
+                  onClick={() => setSelectedLesson(lesson.number)}
+                >
+                  <span className={`${styles.lessonNumber} ${styles.tabular}`}>
+                    {lesson.done ? <span className={styles.lessonDone}>✓</span> : lesson.number}
+                  </span>
+                  <span className={styles.lessonInfo}>
+                    <strong>{lesson.title}</strong>
+                    <small className={styles.tabular}>{lesson.duration}</small>
+                  </span>
+                  {selectedLesson === lesson.number && (
+                    <span className={styles.nowPlaying} aria-label="Aula selecionada" />
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.importedLessonsSummary} role="status">
+              <span className={styles.importedLessonsIcon} aria-hidden="true">✓</span>
+              <strong>
+                {selectedPlaylist.totalLessons === null
+                  ? "Playlist existente"
+                  : `${selectedPlaylist.totalLessons} aulas importadas`}
+              </strong>
+              <small>
+                Os títulos das aulas não são retornados pela resposta de importação.
+              </small>
+            </div>
+          )}
+
+          {isSamplePlaylist && (
+            <div className={styles.progressCard}>
+              <div className={styles.progressHeader}>
+                <span>Seu progresso</span>
+                <strong className={styles.tabular}>8 / 12</strong>
+              </div>
+              <div className={styles.progressTrack}>
+                <span />
+              </div>
+              <small>Você está indo muito bem.</small>
+            </div>
+          )}
         </aside>
 
         <section className={styles.canvas} aria-label="Área de estudo">
           <div className={styles.canvasTopline}>
             <div className={styles.breadcrumbs}>
-              <span>Biologia para ENEM</span>
+              <span>{selectedPlaylist.title}</span>
               <span aria-hidden="true">/</span>
-              <strong>Aula {selectedLesson}</strong>
+              <strong>
+                {isSamplePlaylist && selectedLesson
+                  ? `Aula ${selectedLesson}`
+                  : "Playlist"}
+              </strong>
             </div>
             <button className={styles.canvasMenu} type="button" aria-label="Mais opções da aula">
               ···
@@ -180,39 +310,76 @@ export default function WorkspaceShell() {
 
           <div className={styles.canvasHeading}>
             <div>
-              <p className={styles.lessonOverline}>MÓDULO 01 <span>•</span> CITOLOGIA</p>
-              <h2>{lessons.find((lesson) => lesson.number === selectedLesson)?.title}</h2>
-              <p className={styles.lessonByline}>Uma visão geral dos fundamentos celulares</p>
+              <p className={styles.lessonOverline}>
+                {isSamplePlaylist ? (
+                  <>MÓDULO 01 <span>•</span> CITOLOGIA</>
+                ) : (
+                  "PLAYLIST IMPORTADA"
+                )}
+              </p>
+              <h2>
+                {selectedLessonDetails?.title ?? selectedPlaylist.title}
+              </h2>
+              <p className={styles.lessonByline}>
+                {isSamplePlaylist
+                  ? "Uma visão geral dos fundamentos celulares"
+                  : `${selectedPlaylist.totalLessons ?? "—"} aulas na playlist selecionada`}
+              </p>
             </div>
-            <SourceBadge status="ready" scope="Aula" />
+            <SourceBadge
+              status={isSamplePlaylist ? "ready" : "submitted"}
+              scope={isSamplePlaylist ? "Aula" : "Playlist"}
+            />
           </div>
 
-          <div className={styles.videoFrame}>
-            <div className={styles.videoGlow} />
-            <div className={styles.videoBrand}>APRENDENDO <span>TECH</span></div>
-            <button className={styles.playButton} type="button" aria-label="Reproduzir aula">
-              <span aria-hidden="true">▶</span>
-            </button>
-            <div className={styles.videoTitle}>
-              <span>AULA 02</span>
-              <strong>Organização celular</strong>
+          {isSamplePlaylist ? (
+            <div className={styles.videoFrame}>
+              <div className={styles.videoGlow} />
+              <div className={styles.videoBrand}>APRENDENDO <span>TECH</span></div>
+              <button className={styles.playButton} type="button" aria-label="Reproduzir aula">
+                <span aria-hidden="true">▶</span>
+              </button>
+              <div className={styles.videoTitle}>
+                <span>AULA {selectedLesson}</span>
+                <strong>{selectedLessonDetails?.title}</strong>
+              </div>
+              <div className={`${styles.videoDuration} ${styles.tabular}`}>
+                {selectedLessonDetails?.duration ?? "--:--"}
+              </div>
             </div>
-            <div className={`${styles.videoDuration} ${styles.tabular}`}>18:32</div>
-          </div>
+          ) : (
+            <div className={styles.importedPlaylistCanvas}>
+              <div className={styles.importedPlaylistArtwork} aria-hidden="true">
+                ✓
+              </div>
+              <div>
+                <span className={styles.cardEyebrow}>IMPORTAÇÃO CONCLUÍDA</span>
+                <strong>{selectedPlaylist.title}</strong>
+                <p>
+                  {selectedPlaylist.totalLessons ?? "—"} aulas foram adicionadas à
+                  lista. Selecione uma aula quando os detalhes estiverem disponíveis.
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className={styles.canvasSectionHeader}>
             <div>
               <span className={styles.sectionIcon} aria-hidden="true">✎</span>
-              <h3>Notas desta aula</h3>
-              <span className={`${styles.noteCount} ${styles.tabular}`}>0</span>
+              <h3>{isSamplePlaylist ? "Notas desta aula" : "Aulas importadas"}</h3>
+              <span className={`${styles.noteCount} ${styles.tabular}`}>
+                {isSamplePlaylist ? 0 : selectedPlaylist.totalLessons ?? "—"}
+              </span>
             </div>
-            <button
-              className={styles.smallAction}
-              type="button"
-              onClick={() => showPlannedSpec("02-lesson-notes")}
-            >
-              <span aria-hidden="true">＋</span> Nova nota
-            </button>
+            {isSamplePlaylist && (
+              <button
+                className={styles.smallAction}
+                type="button"
+                onClick={() => showPlannedSpec("02-lesson-notes")}
+              >
+                <span aria-hidden="true">＋</span> Nova nota
+              </button>
+            )}
           </div>
 
           <div className={styles.notesEmpty}>
@@ -223,15 +390,29 @@ export default function WorkspaceShell() {
               <i />
             </div>
             <div>
-              <strong>Seu conhecimento começa com uma nota</strong>
-              <p>Capture ideias, timestamps e conexões enquanto estuda.</p>
-              <button
-                className={styles.specCta}
-                type="button"
-                onClick={() => showPlannedSpec("02-lesson-notes")}
-              >
-                Planejado · 02-lesson-notes
-              </button>
+              {isSamplePlaylist ? (
+                <>
+                  <strong>Seu conhecimento começa com uma nota</strong>
+                  <p>Capture ideias, timestamps e conexões enquanto estuda.</p>
+                  <button
+                    className={styles.specCta}
+                    type="button"
+                    onClick={() => showPlannedSpec("02-lesson-notes")}
+                  >
+                    Planejado · 02-lesson-notes
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong>
+                    {selectedPlaylist.totalLessons ?? "—"} aulas adicionadas
+                  </strong>
+                  <p>
+                    Os detalhes individuais das aulas não fazem parte da resposta
+                    deste endpoint.
+                  </p>
+                </>
+              )}
             </div>
           </div>
 

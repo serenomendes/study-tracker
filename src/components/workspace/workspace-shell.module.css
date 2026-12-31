@@ -169,6 +169,12 @@
   transform: translateY(-1px);
 }
 
+.importButton:disabled {
+  opacity: 0.72;
+  cursor: wait;
+  transform: none;
+}
+
 .importButton > span {
   font-size: 17px;
   font-weight: 400;
@@ -347,6 +353,28 @@
   cursor: pointer;
 }
 
+.playlistCollection {
+  display: grid;
+  gap: 6px;
+  margin-top: 21px;
+}
+
+.playlistCollection .playlistSelect {
+  margin-top: 0;
+}
+
+.playlistSelectActive {
+  border-color: #b7d9ec;
+  background: #f3faff;
+  box-shadow: inset 2px 0 0 var(--color-brand-cyan);
+}
+
+.playlistLessonCount {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 9px;
+}
+
 .playlistArtwork {
   display: grid;
   width: 38px;
@@ -513,6 +541,40 @@
 .progressCard small {
   color: #94a3b8;
   font-size: 8px;
+}
+
+.importedLessonsSummary {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 12px 10px;
+  border: 1px solid #e4edf3;
+  border-radius: 8px;
+  background: #fbfdff;
+}
+
+.importedLessonsSummary strong {
+  color: var(--color-brand-navy);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.importedLessonsSummary small {
+  color: #8190a0;
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+.importedLessonsIcon {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  border-radius: 50%;
+  color: #047857;
+  background: #ecfdf5;
+  font-size: 10px;
 }
 
 .canvas {
@@ -734,6 +796,51 @@
   color: #eaf6fb;
   background: rgb(0 0 0 / 26%);
   font-size: 9px;
+}
+
+.importedPlaylistCanvas {
+  display: flex;
+  min-height: clamp(230px, 30vw, 365px);
+  align-items: center;
+  gap: 20px;
+  padding: clamp(20px, 5vw, 56px);
+  border: 1px solid #dce8f0;
+  border-radius: 11px;
+  background:
+    radial-gradient(ellipse at 85% 12%, rgb(2 132 199 / 9%), transparent 34%),
+    linear-gradient(140deg, #ffffff, #f3faff);
+}
+
+.importedPlaylistArtwork {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+  place-items: center;
+  border: 1px solid #bce6d0;
+  border-radius: 16px;
+  color: #047857;
+  background: #ecfdf5;
+  font-size: 22px;
+}
+
+.importedPlaylistCanvas > div:last-child {
+  display: grid;
+  gap: 8px;
+}
+
+.importedPlaylistCanvas strong {
+  color: var(--color-brand-navy);
+  font-size: clamp(16px, 2vw, 23px);
+  letter-spacing: -0.035em;
+}
+
+.importedPlaylistCanvas p {
+  max-width: 430px;
+  margin: 0;
+  color: #708194;
+  font-size: 10px;
+  line-height: 1.6;
 }
 
 .canvasSectionHeader {
@@ -1282,6 +1389,144 @@
   animation: shimmer 1.5s ease-in-out infinite;
 }
 
+.importOverlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(7 27 44 / 46%);
+  backdrop-filter: blur(4px);
+}
+
+.importDialog {
+  width: min(100%, 470px);
+  padding: 24px;
+  border: 1px solid #dce7ef;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 24px 70px rgb(7 27 44 / 26%);
+  animation: dialog-in 160ms ease-out;
+}
+
+.importDialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 19px;
+}
+
+.importDialogIcon {
+  display: grid;
+  width: 41px;
+  height: 41px;
+  place-items: center;
+  border: 1px solid #d2eaf5;
+  border-radius: 11px;
+  color: var(--color-brand-cyan);
+  background: #f2faff;
+  font-size: 18px;
+}
+
+.importDialog h2 {
+  margin: 5px 0 0;
+  color: var(--color-brand-navy);
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+
+.importDescription {
+  margin: 8px 0 20px;
+  color: #718195;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.importForm {
+  display: grid;
+  gap: 8px;
+}
+
+.importForm label {
+  color: var(--color-brand-navy);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.importForm input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 11px;
+  border: 1px solid #d6e1e9;
+  border-radius: 7px;
+  outline: 0;
+  color: var(--color-text-primary);
+  background: #fcfdff;
+  font-size: 11px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.importForm input::placeholder {
+  color: #9aa8b6;
+}
+
+.importForm input:focus {
+  border-color: var(--color-brand-cyan);
+  box-shadow: 0 0 0 3px rgb(2 132 199 / 13%);
+}
+
+.importForm input[aria-invalid="true"] {
+  border-color: #dc2626;
+}
+
+.importValidationError,
+.importRequestError {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.importRequestError {
+  padding: 9px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fef2f2;
+}
+
+.importDialogFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 15px;
+}
+
+.importDialogFooter > span {
+  color: #8291a1;
+  font-size: 9px;
+}
+
+.buttonSpinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgb(255 255 255 / 45%);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 650ms linear infinite;
+}
+
+.importDialog .conflictBanner {
+  margin: 0 0 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.importDialog .conflictAction {
+  margin-left: auto;
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -1289,6 +1534,21 @@
 @keyframes shimmer {
   0% { background-position: 100% 0; }
   100% { background-position: -100% 0; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @media (max-width: 1320px) {
@@ -1500,6 +1760,23 @@
     height: 46px;
     flex-basis: 40px;
   }
+
+  .importOverlay {
+    align-items: end;
+    padding: 0;
+  }
+
+  .importDialog {
+    width: 100%;
+    padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    animation-name: dialog-sheet-in;
+  }
+}
+
+@keyframes dialog-sheet-in {
+  from { transform: translateY(20px); }
+  to { transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
