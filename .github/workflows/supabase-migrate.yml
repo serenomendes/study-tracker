@@ -19,7 +19,9 @@ jobs:
   migrar:
     name: migrar
     runs-on: ubuntu-latest
-
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
     steps:
       - name: Baixar código
         uses: actions/checkout@v5
