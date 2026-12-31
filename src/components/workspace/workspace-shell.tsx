@@ -42,6 +42,21 @@ class HttpStatusError extends Error {
   }
 }
 
+type WorkspacePlaylist = Omit<ImportedPlaylist, "totalLessons"> & {
+  totalLessons: number | null;
+  kind: "sample" | "imported" | "existing";
+};
+
+const samplePlaylist: WorkspacePlaylist = {
+  id: "sample-playlist",
+  youtubePlaylistId: "PL-EXAMPLE",
+  title: "Biologia para ENEM",
+  channelTitle: "Canal Aprendendo",
+  thumbnailUrl: null,
+  totalLessons: 12,
+  kind: "sample",
+};
+
 const railItems = [
   { icon: "▣", label: "Playlists", active: true },
   { icon: "✎", label: "Notas" },
