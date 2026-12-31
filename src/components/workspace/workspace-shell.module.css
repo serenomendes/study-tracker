@@ -843,6 +843,149 @@
   line-height: 1.6;
 }
 
+.loadMessage,
+.loadError,
+.listEmptyState {
+  margin: 8px 0 0;
+  padding: 11px;
+  border: 1px solid #e4edf3;
+  border-radius: 8px;
+  color: #708194;
+  background: #fbfdff;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.loadError {
+  display: grid;
+  gap: 8px;
+  border-color: #fecaca;
+  color: #991b1b;
+  background: #fef2f2;
+}
+
+.retryButton {
+  width: fit-content;
+  padding: 6px 9px;
+  border: 1px solid #d6e5ee;
+  border-radius: 6px;
+  color: var(--color-brand-navy);
+  background: white;
+  font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.retryButton:hover {
+  border-color: #9acfe7;
+  color: var(--color-brand-cyan-hover);
+}
+
+.listEmptyState {
+  display: grid;
+  gap: 6px;
+}
+
+.listEmptyState strong {
+  color: var(--color-brand-navy);
+  font-size: 10px;
+}
+
+.listEmptyState p {
+  margin: 0;
+  color: #708194;
+  font-size: 9px;
+}
+
+.workspaceEmptyState {
+  display: flex;
+  min-height: min(58vh, 480px);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  border: 1px dashed #cbd9e4;
+  border-radius: 11px;
+  background: rgb(255 255 255 / 62%);
+  text-align: center;
+}
+
+.workspaceEmptyState h2 {
+  margin: 0;
+  color: var(--color-brand-navy);
+  font-size: clamp(20px, 2vw, 27px);
+  letter-spacing: -0.035em;
+}
+
+.workspaceEmptyState p {
+  max-width: 340px;
+  margin: 0;
+  color: #708194;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.emptyImportButton {
+  margin-top: 5px;
+  padding: 9px 13px;
+  border: 1px solid var(--color-brand-cyan);
+  border-radius: 7px;
+  color: white;
+  background: var(--color-brand-cyan);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.emptyImportButton:hover {
+  background: var(--color-brand-cyan-hover);
+}
+
+.canvasLoadState {
+  display: grid;
+  min-height: clamp(180px, 24vw, 300px);
+  place-items: center;
+  padding: 24px;
+  border: 1px dashed #cbd9e4;
+  border-radius: 11px;
+  color: #708194;
+  background: rgb(255 255 255 / 58%);
+  font-size: 11px;
+  text-align: center;
+}
+
+.lessonVideoFrame {
+  width: 100%;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid #123b58;
+  border-radius: 11px;
+  background: #071b2c;
+  box-shadow: 0 9px 25px rgb(15 41 66 / 12%);
+}
+
+.lessonVideoFrame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.lessonVideoLink {
+  display: inline-flex;
+  margin-top: 8px;
+  color: var(--color-brand-cyan);
+  font-size: 10px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.lessonVideoLink:hover {
+  color: var(--color-brand-cyan-hover);
+  text-decoration: underline;
+}
+
 .canvasSectionHeader {
   display: flex;
   align-items: center;
