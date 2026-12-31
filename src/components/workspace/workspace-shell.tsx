@@ -42,11 +42,6 @@ class HttpStatusError extends Error {
   }
 }
 
-type WorkspacePlaylist = Omit<ImportedPlaylist, "totalLessons"> & {
-  totalLessons: number | null;
-  kind: "sample" | "imported" | "existing";
-};
-
 const samplePlaylist: WorkspacePlaylist = {
   id: "sample-playlist",
   youtubePlaylistId: "PL-EXAMPLE",
