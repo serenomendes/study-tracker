@@ -8,6 +8,9 @@ on:
       - '.github/workflows/supabase-migrate.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: supabase-migrations-${{ github.ref }}
   cancel-in-progress: false
@@ -21,11 +24,27 @@ jobs:
       - name: Baixar código
         uses: actions/checkout@v4
 
-      - name: Configurar Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.54.11
-          token: ${{ github.token }}
+      - name: Instalar Supabase CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_CLI_VERSION: "2.54.11"
+        run: |
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            x86_64) Asset="supabase_linux_amd64.tar.gz" ;;
+            aarch64|arm64) Asset="supabase_linux_arm64.tar.gz" ;;
+            *) echo "Arquitetura não suportada: $ARCH"; exit 1 ;;
+          esac
+
+          URL="https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/${Asset}"
+          curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/octet-stream" \
+            "$URL" -o /tmp/supabase.tar.gz
+
+          tar -xzf /tmp/supabase.tar.gz -C /usr/local/bin supabase
+          supabase --version
 
       - name: Vincular projeto remoto
         env:
