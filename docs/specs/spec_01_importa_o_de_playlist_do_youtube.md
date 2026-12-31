@@ -72,11 +72,17 @@ type ImportPlaylistOutput = {
   * `504 / UPSTREAM_TIMEOUT`: Timeout da YouTube Data API.
   * `500 / INTERNAL_ERROR`: Falha inesperada de configuração ou banco de dados.
 
+### Consultas server-side
+
+* `GET /api/playlists`: retorna `200` com `{ "playlists": [...] }`, ordenadas por `created_at DESC`. Cada item contém `id`, `youtubePlaylistId`, `title`, `channelTitle`, `lessonCount` e `createdAt` em ISO 8601. `channelTitle` é `null` porque não é persistido no schema atual; lista vazia retorna `200` com `playlists: []`.
+* `GET /api/playlists/[id]/lessons`: valida `id` como UUID antes de consultar o banco; retorna `400 / INVALID_PLAYLIST_ID` se inválido e `404 / PLAYLIST_NOT_FOUND` se a playlist não existir. Retorna playlist e aulas em `position ASC`, preservando posições originais/lacunas. `channelTitle` é `null` e cada aula tem `status: "available"`.
+* Falhas de leitura do Supabase retornam `500 / INTERNAL_ERROR`; detalhes brutos não são enviados na resposta.
+
 ### Impacto no Banco de Dados (Supabase)
 
 * **Tabelas afetadas:** `playlists`, `lessons`
-* **Requer nova migration?** Sim. `0002_playlists_import_service_role_grants.sql` concede ao papel `service_role` somente as permissões necessárias ao importador; a constraint `UNIQUE` em `playlists.youtube_playlist_id` já é definida em `0001_initial_schema.sql`.
-* **Políticas RLS / Permissões:** RLS permanece habilitado em `playlists` e `lessons`, sem policies para acesso client-side. Revogar privilégios de `PUBLIC`, `anon` e `authenticated`; conceder `USAGE` no schema `public` e `SELECT`, `INSERT`, `DELETE` em `playlists` mais `INSERT` em `lessons` somente a `service_role`. `SELECT` em `playlists` dá suporte à checagem de duplicidade e ao `INSERT ... RETURNING`; `DELETE` dá suporte à limpeza após falha na inserção de aulas. `study_sessions` não é alterada. A chave `SUPABASE_SECRET_KEY` é usada exclusivamente no servidor.
+* **Requer migrations?** Sim. `0002_playlists_import_service_role_grants.sql` concede ao papel `service_role` somente as permissões de escrita necessárias ao importador; `0003_playlists_lessons_read_grants.sql` concede leitura de playlists e aulas. A constraint `UNIQUE` em `playlists.youtube_playlist_id` já é definida em `0001_initial_schema.sql`.
+* **Políticas RLS / Permissões:** RLS permanece habilitado em `playlists` e `lessons`, sem policies client-side. Revogar privilégios de `PUBLIC`, `anon` e `authenticated`; `service_role` recebe `USAGE` no schema `public`, `SELECT`, `INSERT`, `DELETE` em `playlists` e `INSERT` em `lessons` para importação, além de `SELECT` em ambas para leitura. `SELECT` em `playlists` também dá suporte ao `INSERT ... RETURNING`; `DELETE` dá suporte à limpeza após falha na inserção de aulas. `study_sessions` não é alterada. `SUPABASE_SECRET_KEY` permanece exclusivamente no servidor.
 * Tratar `23505` como `409 / ALREADY_EXISTS`.
 * **Verificação de permissões:** após aplicar a migration, confirmar `USAGE` de `service_role` com `has_schema_privilege`, os privilégios de tabela com `has_table_privilege`, a ausência de acesso para `anon`/`authenticated` e RLS ativo em `pg_class.relrowsecurity`.
 
@@ -112,6 +118,11 @@ type ImportPlaylistOutput = {
   * Mapeia corrida com unique constraint `23505` para `409 / ALREADY_EXISTS`.
   * Remove a playlist recém-criada se a inserção de aulas falhar.
   * Retorna `404` quando a API do YouTube devolve lista vazia.
+* [ ] **Leitura server-side (Vitest):**
+  * Lista playlists preenchida e vazia, incluindo contagem de aulas e ordenação por criação decrescente.
+  * Rejeita UUID inválido antes de consultar o Supabase e retorna `404` para playlist inexistente.
+  * Retorna aulas em `position ASC` sem reindexar lacunas.
+  * Mascara falhas do Supabase como `500 / INTERNAL_ERROR`.
 * [ ] **Validação manual / Smoke test:**
   * Importar uma playlist pública real via UI/endpoint e conferir os registros em `playlists` e `lessons` no painel do Supabase.
 
