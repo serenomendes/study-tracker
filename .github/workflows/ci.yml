@@ -26,6 +26,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+      
+      - name: Gerar tipos do Next.js
+        run: npx next typegen
 
       - name: Typecheck
         run: npm run typecheck
