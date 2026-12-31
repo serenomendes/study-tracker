@@ -75,8 +75,10 @@ type ImportPlaylistOutput = {
 ### Impacto no Banco de Dados (Supabase)
 
 * **Tabelas afetadas:** `playlists`, `lessons`
-* **Requer nova migration?** Não (validar se `youtube_playlist_id` já possui constraint `UNIQUE` em `0001_initial_schema.sql`; caso contrário, criar `0002_unique_youtube_playlist.sql`).
-* **Políticas RLS / Permissões:** Escrita server-side via `SUPABASE_SECRET_KEY` (não expor chave secreta no client). Tratar `23505` como `409 / ALREADY_EXISTS`.
+* **Requer nova migration?** Sim. `0002_playlists_import_service_role_grants.sql` concede ao papel `service_role` somente as permissões necessárias ao importador; a constraint `UNIQUE` em `playlists.youtube_playlist_id` já é definida em `0001_initial_schema.sql`.
+* **Políticas RLS / Permissões:** RLS permanece habilitado em `playlists` e `lessons`, sem policies para acesso client-side. Revogar privilégios de `PUBLIC`, `anon` e `authenticated`; conceder `USAGE` no schema `public` e `SELECT`, `INSERT`, `DELETE` em `playlists` mais `INSERT` em `lessons` somente a `service_role`. `SELECT` em `playlists` dá suporte à checagem de duplicidade e ao `INSERT ... RETURNING`; `DELETE` dá suporte à limpeza após falha na inserção de aulas. `study_sessions` não é alterada. A chave `SUPABASE_SECRET_KEY` é usada exclusivamente no servidor.
+* Tratar `23505` como `409 / ALREADY_EXISTS`.
+* **Verificação de permissões:** após aplicar a migration, confirmar `USAGE` de `service_role` com `has_schema_privilege`, os privilégios de tabela com `has_table_privilege`, a ausência de acesso para `anon`/`authenticated` e RLS ativo em `pg_class.relrowsecurity`.
 
 ### Variáveis de Ambiente Necessárias
 
