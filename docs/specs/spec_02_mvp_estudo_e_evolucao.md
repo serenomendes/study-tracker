@@ -47,9 +47,11 @@
 
 #### Rotas `server-only` de notas
 - `GET /api/lessons/[id]/notes` -> `{ items: LessonNoteDto[] }` (ordenadas por `timestamp_seconds` asc, `nulls last`, depois `created_at`).
+- `GET /api/notes?playlistId=<uuid>&lessonId?=<uuid>&q?=<texto>&limit?=<1..100>&cursor?=<token>` lista notas da trilha ou de uma aula; retorna `{ playlistId, scope, totalCount, nextCursor, items: PlaylistNoteDto[] }`. O cursor opaco base64url representa `(lessonPosition, timestampSeconds, createdAt, id)` para paginação estável; a ordenação é por posição da aula, timestamp ascendente com nulos por último, criação e ID.
 - `POST /api/lessons/[id]/notes` -> `{ contentMd, timestampSeconds?: number | null }` -> `201`.
 - `PATCH /api/notes/[noteId]` -> `{ contentMd?, timestampSeconds?: number | null }` -> `200`.
 - `DELETE /api/notes/[noteId]` -> `200` / `204`.
+- Query inválida retorna `400`; playlist ou aula fora do escopo retorna `404`; erros internos retornam `500` mascarado.
 
 ### F3 — Metas e Grade Semanal ("Hoje")
 - Uma **meta** (`study_goals`) agrupa o "para quê" (ex.: *Backend*, *Concurso*) e pode vincular uma ou mais playlists.
