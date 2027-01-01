@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { parseTimestampInput } from "../../domain/notes/lesson-notes";
+import TopicMarkerLinks from "./topic-marker-links";
 import styles from "./workspace-shell.module.css";
 
 type PlaylistNote = {
@@ -649,6 +650,7 @@ export default function PlaylistNotesPanel({
                   <p className={styles.playlistNotePreview}>
                     {previewMarkdown(note.contentMd)}
                   </p>
+                  <TopicMarkerLinks contentMarkdown={note.contentMd} />
                 </li>
               );
             })}

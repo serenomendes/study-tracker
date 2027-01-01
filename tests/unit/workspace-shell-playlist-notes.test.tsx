@@ -268,6 +268,49 @@ describe("workspace playlist notes panel", () => {
     )).toBe(true);
   });
 
+  it("keeps topic marker links separate from timestamp seek controls", async () => {
+    const taggedNote = {
+      ...currentNote,
+      contentMd: "Revisar #TypeScript e @React.",
+    };
+    installFetch({
+      listNotes: () =>
+        Response.json({
+          playlistId: playlist.id,
+          scope: "lesson",
+          totalCount: 1,
+          nextCursor: null,
+          items: [taggedNote],
+        }),
+    });
+    render(<WorkspaceShell />);
+    const panel = await openNotesPanel();
+
+    const topicLink = within(panel).getByRole("link", {
+      name: "#TypeScript",
+    });
+    const referenceLink = within(panel).getByRole(
+      "link",
+      { name: "@React" },
+    );
+    const timestampButton = within(panel).getByRole(
+      "button",
+      { name: "Ir para 02:05" },
+    );
+
+    expect(topicLink.getAttribute("href")).toBe("/topics/typescript");
+    expect(referenceLink.getAttribute("href")).toBe("/topics/react");
+    expect(topicLink.closest("button")).toBeNull();
+    expect(timestampButton.closest("a")).toBeNull();
+
+    const videoIdCount = player.videoIds.length;
+    fireEvent.click(timestampButton);
+    expect(player.seekTo).toHaveBeenCalledWith(125);
+    expect(player.videoIds.slice(videoIdCount).every(
+      (videoId) => videoId === currentLesson.youtubeVideoId,
+    )).toBe(true);
+  });
+
   it("navigates to another lesson using that note's deepLinkUrl", async () => {
     installFetch();
     render(<WorkspaceShell />);

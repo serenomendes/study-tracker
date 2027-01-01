@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
   useCallback,
   useEffect,
@@ -28,6 +29,7 @@ import {
   SourceBadge,
 } from "./workspace-components";
 import PlaylistNotesPanel from "./playlist-notes-panel";
+import TopicMarkerLinks from "./topic-marker-links";
 import ImportPlaylistDialog, {
   type ImportedPlaylist,
 } from "./import-playlist-dialog";
@@ -1541,12 +1543,52 @@ export default function WorkspaceShell({
     <main className={styles.appShell}>
       <header className={styles.topbar}>
         <Link className={styles.brand} href="/" aria-label="Study Tracker — início">
-          <span className={styles.brandMark}>AT</span>
-          <span className={styles.brandText}>
-            <strong>Aprendendo</strong>
-            <small>TECHNOLOGY WORKSPACE</small>
-          </span>
+          <Image
+            className={styles.brandLogo}
+            src="/brand/id_horizontal_positiva.png"
+            alt="Aprendendo Tecnologia"
+            width={186}
+            height={60}
+            priority
+          />
         </Link>
+
+        <nav className={styles.topbarNavigation} aria-label="Navegação do workspace">
+          <Link className={styles.topbarNavLink} href="/">
+            Workspace
+          </Link>
+          <button
+            className={styles.topbarNavAction}
+            type="button"
+            onClick={openTodayView}
+          >
+            Fila Hoje
+          </button>
+          <span
+            className={styles.topbarNavDisabled}
+            role="link"
+            aria-disabled="true"
+            title="Acesse o Hub de Tópicos pelos marcadores #/@ nas notas."
+          >
+            Hub de Tópicos
+          </span>
+          <button
+            className={styles.topbarNavAction}
+            type="button"
+            onClick={openTodayView}
+          >
+            Metas Semanais
+          </button>
+          <button
+            className={styles.exportButton}
+            type="button"
+            disabled
+            aria-disabled="true"
+            title="Disponível na etapa F5 (exportação determinística)"
+          >
+            Exportar Resumo &amp; Mapa Mental
+          </button>
+        </nav>
 
         <label className={styles.globalSearch}>
           <span aria-hidden="true">⌕</span>
@@ -2482,6 +2524,7 @@ export default function WorkspaceShell({
                         </div>
                       </div>
                       <p className={styles.noteContent}>{note.contentMd}</p>
+                      <TopicMarkerLinks contentMarkdown={note.contentMd} />
                     </li>
                   ))}
                 </ul>
