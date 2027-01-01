@@ -27,6 +27,7 @@ import {
   ResourceDock,
   SourceBadge,
 } from "./workspace-components";
+import PlaylistNotesPanel from "./playlist-notes-panel";
 import ImportPlaylistDialog, {
   type ImportedPlaylist,
 } from "./import-playlist-dialog";
@@ -95,6 +96,10 @@ type WeeklyGoalResponse = {
 type QueueSeekTarget = {
   lessonId: string;
   seconds: number;
+};
+
+type WorkspaceShellProps = {
+  initialLessonId?: string | null;
 };
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -433,10 +438,14 @@ function getNoteTimestampInput(timestampSeconds: number | null): string {
   return timestampSeconds === null ? "" : formatDuration(timestampSeconds);
 }
 
-export default function WorkspaceShell() {
+export default function WorkspaceShell({
+  initialLessonId = null,
+}: WorkspaceShellProps) {
   const [railCollapsed, setRailCollapsed] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
-  const [activeView, setActiveView] = useState<"playlists" | "today">(
+  const [activeView, setActiveView] = useState<
+    "playlists" | "today" | "notes"
+  >(
     "playlists",
   );
   const [playlists, setPlaylists] = useState<WorkspacePlaylist[]>([]);
@@ -500,13 +509,21 @@ export default function WorkspaceShell() {
   );
   const [deepLinkTargetLessonId, setDeepLinkTargetLessonId] = useState<
     string | null
-  >(null);
+  >(initialLessonId);
   const playbackSessionRef = useRef<ActivePlaybackSession | null>(null);
   const currentTimeRef = useRef(0);
   const noteElements = useRef(new Map<string, HTMLLIElement>());
   const notesRequestRevision = useRef(0);
   const queueSeekHandledRef = useRef<QueueSeekTarget | null>(null);
   const pendingTodayItemRef = useRef<TodayQueueItem | null>(null);
+  const pendingDeepLinkLessonIdRef = useRef<string | null>(null);
+  const initialRouteLookupRef = useRef<string | null>(null);
+  const routeSelectionRef = useRef({
+    playlists,
+    selectedPlaylistId,
+    lessons,
+    lessonsState,
+  });
 
   const selectedPlaylist =
     playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
@@ -562,6 +579,15 @@ export default function WorkspaceShell() {
   });
   const highlightedNoteId =
     activeNoteId ?? (isPlaying ? null : clickedNoteId);
+
+  useEffect(() => {
+    routeSelectionRef.current = {
+      playlists,
+      selectedPlaylistId,
+      lessons,
+      lessonsState,
+    };
+  }, [lessons, lessonsState, playlists, selectedPlaylistId]);
 
   const activateTodayLesson = useCallback(
     (lesson: PlaylistLesson, item: TodayQueueItem) => {
@@ -759,6 +785,18 @@ export default function WorkspaceShell() {
         );
         setLessons(result.lessons);
         setLessonsState("ready");
+        const pendingDeepLinkLessonId = pendingDeepLinkLessonIdRef.current;
+        if (pendingDeepLinkLessonId) {
+          const deepLinkLesson = result.lessons.find(
+            (lesson) => lesson.id === pendingDeepLinkLessonId,
+          );
+          pendingDeepLinkLessonIdRef.current = null;
+          if (deepLinkLesson) {
+            selectedLessonIdRef.current = deepLinkLesson.id;
+            setSelectedLessonId(deepLinkLesson.id);
+            setDeepLinkTargetLessonId(deepLinkLesson.id);
+          }
+        }
         const pendingTodayItem = pendingTodayItemRef.current;
         if (pendingTodayItem?.playlistId === playlistId) {
           const pendingLesson = result.lessons.find(
@@ -787,6 +825,82 @@ export default function WorkspaceShell() {
       controller.abort();
     };
   }, [activateTodayLesson, selectedPlaylistId, lessonsReloadKey]);
+
+  useEffect(() => {
+    const routeSelection = routeSelectionRef.current;
+    if (
+      !initialLessonId ||
+      playlistsState !== "ready" ||
+      routeSelection.playlists.length === 0 ||
+      initialRouteLookupRef.current === initialLessonId
+    ) {
+      return;
+    }
+
+    const lessonId = initialLessonId;
+    const controller = new AbortController();
+    let active = true;
+    initialRouteLookupRef.current = lessonId;
+
+    async function locateDeepLinkedLesson() {
+      try {
+        for (const playlist of routeSelection.playlists) {
+          const response = await fetch(
+            `/api/playlists/${encodeURIComponent(playlist.id)}/lessons`,
+            { signal: controller.signal },
+          );
+          if (response.status === 404) {
+            continue;
+          }
+          if (!response.ok) {
+            throw new HttpStatusError(response.status);
+          }
+
+          const result = parseLessons(await response.json());
+          if (!result.lessons.some((lesson) => lesson.id === lessonId)) {
+            continue;
+          }
+          if (!active) {
+            return;
+          }
+
+          setActiveView("playlists");
+          setDeepLinkTargetLessonId(lessonId);
+          const currentSelection = routeSelectionRef.current;
+          if (
+            playlist.id === currentSelection.selectedPlaylistId &&
+            currentSelection.lessonsState === "ready"
+          ) {
+            const linkedLesson = currentSelection.lessons.find(
+              (lesson) => lesson.id === lessonId,
+            );
+            if (linkedLesson) {
+              selectedLessonIdRef.current = lessonId;
+              setSelectedLessonId(lessonId);
+            }
+          } else {
+            pendingDeepLinkLessonIdRef.current = lessonId;
+            setSelectedPlaylistId(playlist.id);
+          }
+          return;
+        }
+
+        if (active) {
+          setNotice("A aula deste link não foi encontrada no seu workspace.");
+        }
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setNotice("Não foi possível abrir esta aula. Tente novamente.");
+        }
+      }
+    }
+
+    void locateDeepLinkedLesson();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [initialLessonId, playlistsState]);
 
   useEffect(() => {
     if (!selectedLessonId) {
@@ -1482,13 +1596,14 @@ export default function WorkspaceShell() {
         />
       )}
 
-      <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${dockOpen ? "" : styles.dockCollapsed} ${activeView === "today" ? styles.todayActive : ""}`}>
+      <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${dockOpen ? "" : styles.dockCollapsed} ${activeView === "today" ? styles.todayActive : ""} ${activeView === "notes" ? styles.notesActive : ""}`}>
         <nav className={styles.rail} aria-label="Navegação principal">
           <div className={styles.railItems}>
             {railItems.map((item) => {
               const isActive =
                 (item.id === "today" && activeView === "today") ||
-                (item.id === "playlists" && activeView === "playlists");
+                (item.id === "playlists" && activeView === "playlists") ||
+                (item.id === "notes" && activeView === "notes");
               return (
                 <button
                   key={item.id}
@@ -1502,6 +1617,8 @@ export default function WorkspaceShell() {
                       openTodayView();
                     } else if (item.id === "playlists") {
                       setActiveView("playlists");
+                    } else if (item.id === "notes") {
+                      setActiveView("notes");
                     }
                   }}
                 >
@@ -1525,7 +1642,13 @@ export default function WorkspaceShell() {
 
         <aside
           className={styles.secondaryColumn}
-          aria-label={activeView === "today" ? "Fila Hoje e meta" : "Playlist e aulas"}
+          aria-label={
+            activeView === "today"
+              ? "Fila Hoje e meta"
+              : activeView === "notes"
+                ? "Notas da trilha"
+                : "Playlist e aulas"
+          }
         >
           {activeView === "today" ? (
             <div className={styles.todayPanel}>
@@ -1744,6 +1867,32 @@ export default function WorkspaceShell() {
                 )}
               </section>
             </div>
+          ) : activeView === "notes" ? (
+            <PlaylistNotesPanel
+              playlistId={selectedPlaylistId}
+              lessonId={selectedLesson?.id ?? null}
+              lessonTitle={selectedLesson?.title ?? null}
+              lessonPosition={selectedLesson?.position ?? null}
+              lessonNoteCount={visibleNotes.length}
+              playerError={playerError}
+              pauseAndCaptureTimestamp={pauseAndCaptureTimestamp}
+              onSeekNote={seekToNote}
+              onNoteCreated={(item) => {
+                if (selectedLessonIdRef.current !== item.lessonId) {
+                  return;
+                }
+                notesRequestRevision.current += 1;
+                setNotes((current) =>
+                  sortLessonNotes([
+                    ...current.filter((note) => note.id !== item.id),
+                    item,
+                  ]),
+                );
+                setNotesLessonId(item.lessonId);
+                setNotesState("ready");
+                setNotesError(null);
+              }}
+            />
           ) : (
             <>
           <div className={styles.secondaryHeader}>

@@ -4,6 +4,15 @@
   background: var(--color-surface-app);
 }
 
+.lessonRouteLoading {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-app);
+  font-size: 13px;
+}
+
 .topbar {
   position: relative;
   z-index: 3;
@@ -1402,6 +1411,222 @@
   font-size: 10px;
 }
 
+.playlistNotesPanel {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 13px;
+}
+
+.playlistNotesHeader,
+.playlistNotesScope,
+.playlistNotesCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.playlistNotesHeader h2 {
+  margin: 4px 0 0;
+  color: var(--color-brand-navy);
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+
+.playlistNotesTabs {
+  display: flex;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.playlistNotesTabs button {
+  min-height: 29px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: transparent;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.playlistNotesTabs button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.playlistNotesTabs .playlistNotesTabActive {
+  color: var(--color-brand-navy);
+  background: var(--color-surface-card);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+}
+
+.playlistNotesLessonCount {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  flex: 0 0 23px;
+  place-items: center;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  background: var(--color-surface-card);
+  font-size: 9px;
+}
+
+.playlistNotesSearch {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  background: var(--color-surface-card);
+}
+
+.playlistNotesSearch > span {
+  font-size: 17px;
+}
+
+.playlistNotesSearch input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--color-text-primary);
+  background: transparent;
+  font-size: 11px;
+}
+
+.playlistNotesSearch input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.playlistNotesQuickCapture {
+  display: grid;
+  gap: 8px;
+}
+
+.playlistNotesQuickCapture > .noteSaveButton {
+  min-height: 34px;
+  justify-content: center;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.playlistQuickNoteForm {
+  display: grid;
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.playlistQuickNoteForm .noteField textarea {
+  min-height: 68px;
+  background: var(--color-surface-card);
+}
+
+.playlistQuickNoteForm > .noteSaveButton {
+  justify-self: end;
+}
+
+.playlistNotesEmpty {
+  display: grid;
+  gap: 7px;
+  padding: 16px 13px;
+  border: 1px dashed var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+}
+
+.playlistNotesEmpty strong {
+  color: var(--color-brand-navy);
+  font-size: 11px;
+}
+
+.playlistNotesEmpty p,
+.playlistNotesResultCount {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.playlistNotesEmpty .textAction {
+  justify-self: start;
+}
+
+.playlistNotesResultCount {
+  margin-bottom: -5px;
+}
+
+.playlistNotesList {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.playlistNoteCard {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 11px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-card);
+}
+
+.playlistNoteLesson {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 9px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlistNoteCardHeader {
+  justify-content: flex-start;
+}
+
+.playlistNoteOpen {
+  margin-left: auto;
+  padding: 3px 0;
+  border: 0;
+  color: var(--color-brand-cyan);
+  background: transparent;
+  font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.playlistNoteOpen:hover {
+  color: var(--color-brand-cyan-hover);
+}
+
+.playlistNotePreview {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .specCta {
   padding: 0;
   border: 0;
@@ -2350,7 +2575,8 @@
       "rail dock";
   }
 
-  .workspaceGrid.todayActive {
+  .workspaceGrid.todayActive,
+  .workspaceGrid.notesActive {
     grid-template-areas:
       "rail secondary"
       "rail canvas"
@@ -2366,7 +2592,8 @@
     display: none;
   }
 
-  .workspaceGrid.todayActive .secondaryColumn {
+  .workspaceGrid.todayActive .secondaryColumn,
+  .workspaceGrid.notesActive .secondaryColumn {
     display: block;
     max-height: min(45vh, 390px);
     overflow-y: auto;
@@ -2374,7 +2601,8 @@
     border-bottom: 1px solid var(--color-border-subtle);
   }
 
-  .workspaceGrid.todayActive .rail {
+  .workspaceGrid.todayActive .rail,
+  .workspaceGrid.notesActive .rail {
     grid-row: 1 / 4;
   }
 
@@ -2459,7 +2687,9 @@
   }
 
   .workspaceGrid.todayActive,
-  .workspaceGrid.todayActive:not(.railCollapsed) {
+  .workspaceGrid.todayActive:not(.railCollapsed),
+  .workspaceGrid.notesActive,
+  .workspaceGrid.notesActive:not(.railCollapsed) {
     grid-template-areas:
       "secondary"
       "canvas"
@@ -2468,13 +2698,15 @@
     grid-template-rows: auto minmax(0, 1fr) auto auto;
   }
 
-  .workspaceGrid.todayActive .secondaryColumn {
+  .workspaceGrid.todayActive .secondaryColumn,
+  .workspaceGrid.notesActive .secondaryColumn {
     max-height: none;
     padding: 18px 15px;
     border-bottom: 1px solid var(--color-border-subtle);
   }
 
-  .workspaceGrid.todayActive .rail {
+  .workspaceGrid.todayActive .rail,
+  .workspaceGrid.notesActive .rail {
     grid-row: auto;
   }
 
