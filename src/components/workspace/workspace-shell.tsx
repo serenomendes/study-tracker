@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,6 +16,11 @@ import {
   sortLessonNotes,
   type LessonTimestampNote,
 } from "../../domain/notes/lesson-notes";
+import type {
+  TodayQueueItem,
+  WeeklyGoalProgress,
+  WeeklyStudyGoal,
+} from "../../domain/today/today-queue";
 import { useYouTubePlayerSync } from "../use-youtube-player-sync";
 import {
   CitationChip,
@@ -81,8 +87,26 @@ type ProgressRetryAction = {
   body: string;
 };
 
+type WeeklyGoalResponse = {
+  goal: WeeklyStudyGoal | null;
+  progress: WeeklyGoalProgress | null;
+};
+
+type QueueSeekTarget = {
+  lessonId: string;
+  seconds: number;
+};
+
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0
+  );
 }
 
 function isLessonProgressStatus(value: unknown): value is LessonProgressStatus {
@@ -100,11 +124,12 @@ class HttpStatusError extends Error {
 }
 
 const railItems = [
-  { icon: "▣", label: "Playlists", active: true },
-  { icon: "✎", label: "Notas" },
-  { icon: "◇", label: "Fórmulas" },
-  { icon: "▤", label: "Acervo" },
-  { icon: "✧", label: "Insights" },
+  { id: "playlists", icon: "▣", label: "Playlists" },
+  { id: "today", icon: "◷", label: "Hoje" },
+  { id: "notes", icon: "✎", label: "Notas" },
+  { id: "formulas", icon: "◇", label: "Fórmulas" },
+  { id: "library", icon: "▤", label: "Acervo" },
+  { id: "insights", icon: "✧", label: "Insights" },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -233,13 +258,89 @@ function parseLessonProgress(value: unknown): LessonProgressDto {
   ) {
     throw new Error("Invalid lesson progress response");
   }
-
   return {
     lessonId: value.lessonId,
     status: value.status,
     lastPositionSeconds: value.lastPositionSeconds,
     completedAt: value.completedAt,
   };
+}
+
+function parseTodayQueue(value: unknown): TodayQueueItem[] {
+    if (!isRecord(value) || !Array.isArray(value.items)) {
+      throw new Error("Invalid today queue response");
+    }
+
+    return value.items.map((item: unknown) => {
+      if (
+        !isRecord(item) ||
+        typeof item.lessonId !== "string" ||
+        typeof item.playlistId !== "string" ||
+        typeof item.title !== "string" ||
+        !isLessonProgressStatus(item.progressStatus) ||
+        !isNonNegativeInteger(item.lastPositionSeconds) ||
+        (item.reason !== "resume" &&
+          item.reason !== "review_due" &&
+          item.reason !== "next_pending") ||
+        typeof item.deepLinkUrl !== "string"
+      ) {
+        throw new Error("Invalid today queue response");
+      }
+
+      return {
+        lessonId: item.lessonId,
+        playlistId: item.playlistId,
+        title: item.title,
+        progressStatus: item.progressStatus,
+        lastPositionSeconds: item.lastPositionSeconds,
+        reason: item.reason,
+        deepLinkUrl: item.deepLinkUrl,
+      };
+    });
+  }
+
+function parseWeeklyGoalResponse(value: unknown): WeeklyGoalResponse {
+    if (!isRecord(value)) {
+      throw new Error("Invalid weekly goal response");
+    }
+
+    const parseTargets = (candidate: unknown): WeeklyStudyGoal => {
+      if (
+        !isRecord(candidate) ||
+        !isPositiveInteger(candidate.dailyTargetMinutes) ||
+        !isPositiveInteger(candidate.weeklyTargetMinutes)
+      ) {
+        throw new Error("Invalid weekly goal response");
+      }
+
+      return {
+        dailyTargetMinutes: candidate.dailyTargetMinutes,
+        weeklyTargetMinutes: candidate.weeklyTargetMinutes,
+      };
+    };
+
+    const goal =
+      value.goal === null ? null : parseTargets(value.goal);
+    let progress: WeeklyGoalProgress | null = null;
+    if (value.progress !== null) {
+      if (!isRecord(value.progress)) {
+        throw new Error("Invalid weekly goal response");
+      }
+      const targets = parseTargets(value.progress);
+      if (
+        !isNonNegativeInteger(value.progress.todayMinutes) ||
+        !isNonNegativeInteger(value.progress.weekMinutes)
+      ) {
+        throw new Error("Invalid weekly goal response");
+      }
+      progress = {
+        ...targets,
+        todayMinutes: value.progress.todayMinutes,
+        weekMinutes: value.progress.weekMinutes,
+      };
+    }
+
+  return { goal, progress };
 }
 
 function parseLessonNoteItem(value: unknown): WorkspaceLessonNote {
@@ -307,6 +408,17 @@ function getProgressStatusLabel(status: LessonProgressStatus): string {
   }
 }
 
+function getQueueReasonLabel(reason: TodayQueueItem["reason"]): string {
+  switch (reason) {
+    case "resume":
+      return "Retomar aula";
+    case "review_due":
+      return "Revisão vencida";
+    case "next_pending":
+      return "Próxima aula";
+  }
+}
+
 function getNoteActionErrorMessage(error: unknown): string {
   if (error instanceof HttpStatusError && error.status === 404) {
     return "Esta nota não foi encontrada. Atualize a lista e tente novamente.";
@@ -324,6 +436,9 @@ function getNoteTimestampInput(timestampSeconds: number | null): string {
 export default function WorkspaceShell() {
   const [railCollapsed, setRailCollapsed] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
+  const [activeView, setActiveView] = useState<"playlists" | "today">(
+    "playlists",
+  );
   const [playlists, setPlaylists] = useState<WorkspacePlaylist[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
     null,
@@ -346,6 +461,24 @@ export default function WorkspaceShell() {
   const [progressRetryAction, setProgressRetryAction] =
     useState<ProgressRetryAction | null>(null);
   const [progressActionBusy, setProgressActionBusy] = useState(false);
+  const [todayQueue, setTodayQueue] = useState<TodayQueueItem[]>([]);
+  const [todayQueueState, setTodayQueueState] = useState<LoadState>("idle");
+  const [todayQueueError, setTodayQueueError] = useState<string | null>(null);
+  const [todayQueueReloadKey, setTodayQueueReloadKey] = useState(0);
+  const [weeklyGoal, setWeeklyGoal] = useState<WeeklyStudyGoal | null>(null);
+  const [weeklyGoalProgress, setWeeklyGoalProgress] =
+    useState<WeeklyGoalProgress | null>(null);
+  const [weeklyGoalState, setWeeklyGoalState] = useState<LoadState>("idle");
+  const [weeklyGoalError, setWeeklyGoalError] = useState<string | null>(null);
+  const [weeklyGoalSaveError, setWeeklyGoalSaveError] = useState<string | null>(
+    null,
+  );
+  const [weeklyGoalSaving, setWeeklyGoalSaving] = useState(false);
+  const [weeklyGoalNotice, setWeeklyGoalNotice] = useState("");
+  const [dailyGoalInput, setDailyGoalInput] = useState("30");
+  const [weeklyGoalInput, setWeeklyGoalInput] = useState("150");
+  const [queueSeekTarget, setQueueSeekTarget] =
+    useState<QueueSeekTarget | null>(null);
   const [notes, setNotes] = useState<WorkspaceLessonNote[]>([]);
   const [notesLessonId, setNotesLessonId] = useState<string | null>(null);
   const [notesState, setNotesState] = useState<LoadState>("idle");
@@ -372,6 +505,8 @@ export default function WorkspaceShell() {
   const currentTimeRef = useRef(0);
   const noteElements = useRef(new Map<string, HTMLLIElement>());
   const notesRequestRevision = useRef(0);
+  const queueSeekHandledRef = useRef<QueueSeekTarget | null>(null);
+  const pendingTodayItemRef = useRef<TodayQueueItem | null>(null);
 
   const selectedPlaylist =
     playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
@@ -386,12 +521,14 @@ export default function WorkspaceShell() {
       ? progressState
       : "loading";
   const selectedInitialSeekSeconds =
-    selectedLessonId === deepLinkTargetLessonId &&
-    initialSeekSeconds !== null
-      ? initialSeekSeconds
-      : selectedProgress && selectedProgress.lastPositionSeconds > 0
-        ? selectedProgress.lastPositionSeconds
-        : null;
+    selectedLessonId === queueSeekTarget?.lessonId
+      ? queueSeekTarget.seconds
+      : selectedLessonId === deepLinkTargetLessonId &&
+          initialSeekSeconds !== null
+        ? initialSeekSeconds
+        : selectedProgress && selectedProgress.lastPositionSeconds > 0
+          ? selectedProgress.lastPositionSeconds
+          : null;
   const canLoadPlayer =
     selectedLesson !== null &&
     selectedProgressState !== "loading" &&
@@ -407,6 +544,7 @@ export default function WorkspaceShell() {
     notesLessonId === selectedLessonId ? notesError : null;
   const {
     containerRef: playerContainerRef,
+    isReady,
     isPlaying,
     currentTimeSeconds,
     activeNoteId,
@@ -415,7 +553,7 @@ export default function WorkspaceShell() {
     seekTo,
   } = useYouTubePlayerSync({
     videoId:
-      canLoadPlayer && selectedLesson
+      canLoadPlayer && selectedLesson && activeView !== "today"
         ? selectedLesson.youtubeVideoId
         : null,
     notes: visibleNotes,
@@ -424,6 +562,36 @@ export default function WorkspaceShell() {
   });
   const highlightedNoteId =
     activeNoteId ?? (isPlaying ? null : clickedNoteId);
+
+  const activateTodayLesson = useCallback(
+    (lesson: PlaylistLesson, item: TodayQueueItem) => {
+      selectedLessonIdRef.current = lesson.id;
+      setSelectedLessonId(lesson.id);
+      setDeepLinkTargetLessonId(lesson.id);
+      setQueueSeekTarget({
+        lessonId: lesson.id,
+        seconds: item.lastPositionSeconds,
+      });
+      setClickedNoteId(null);
+      setNoteEditor(null);
+      setNoteActionError(null);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (
+      !queueSeekTarget ||
+      queueSeekTarget.lessonId !== selectedLessonId ||
+      !isReady ||
+      queueSeekHandledRef.current === queueSeekTarget
+    ) {
+      return;
+    }
+
+    queueSeekHandledRef.current = queueSeekTarget;
+    seekTo(queueSeekTarget.seconds);
+  }, [isReady, queueSeekTarget, seekTo, selectedLessonId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -468,6 +636,87 @@ export default function WorkspaceShell() {
   }, [playlistsReloadKey]);
 
   useEffect(() => {
+    if (activeView !== "today") {
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadTodayQueue() {
+      try {
+        const response = await fetch("/api/today-queue", {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new HttpStatusError(response.status);
+        }
+
+        const result = parseTodayQueue(await response.json());
+        if (active) {
+          setTodayQueue(result);
+          setTodayQueueState("ready");
+        }
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setTodayQueueError("Não foi possível carregar a fila de hoje.");
+          setTodayQueueState("error");
+        }
+      }
+    }
+
+    void loadTodayQueue();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [activeView, todayQueueReloadKey]);
+
+  useEffect(() => {
+    if (activeView !== "today") {
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadWeeklyGoal() {
+      try {
+        const response = await fetch("/api/weekly-goal", {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new HttpStatusError(response.status);
+        }
+
+        const result = parseWeeklyGoalResponse(await response.json());
+        if (!active) {
+          return;
+        }
+
+        setWeeklyGoal(result.goal);
+        setWeeklyGoalProgress(result.progress);
+        if (result.goal) {
+          setDailyGoalInput(String(result.goal.dailyTargetMinutes));
+          setWeeklyGoalInput(String(result.goal.weeklyTargetMinutes));
+        }
+        setWeeklyGoalState("ready");
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setWeeklyGoalError("Não foi possível carregar sua meta de estudo.");
+          setWeeklyGoalState("error");
+        }
+      }
+    }
+
+    void loadWeeklyGoal();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [activeView, todayQueueReloadKey]);
+
+  useEffect(() => {
     if (!selectedPlaylistId) {
       return;
     }
@@ -510,6 +759,20 @@ export default function WorkspaceShell() {
         );
         setLessons(result.lessons);
         setLessonsState("ready");
+        const pendingTodayItem = pendingTodayItemRef.current;
+        if (pendingTodayItem?.playlistId === playlistId) {
+          const pendingLesson = result.lessons.find(
+            (lesson) => lesson.id === pendingTodayItem.lessonId,
+          );
+          pendingTodayItemRef.current = null;
+          if (pendingLesson) {
+            activateTodayLesson(pendingLesson, pendingTodayItem);
+          } else {
+            setNotice(
+              "A aula não está disponível nesta playlist. Atualize a fila e tente novamente.",
+            );
+          }
+        }
       } catch (error) {
         if (active && !controller.signal.aborted) {
           setLessonsError(getLessonsErrorMessage(error));
@@ -523,7 +786,7 @@ export default function WorkspaceShell() {
       active = false;
       controller.abort();
     };
-  }, [selectedPlaylistId, lessonsReloadKey]);
+  }, [activateTodayLesson, selectedPlaylistId, lessonsReloadKey]);
 
   useEffect(() => {
     if (!selectedLessonId) {
@@ -865,6 +1128,74 @@ export default function WorkspaceShell() {
     }
   }
 
+  function refreshTodayData() {
+    setTodayQueueState("loading");
+    setTodayQueueError(null);
+    setWeeklyGoalState("loading");
+    setWeeklyGoalError(null);
+    setWeeklyGoalSaveError(null);
+    setWeeklyGoalNotice("");
+    setTodayQueueReloadKey((key) => key + 1);
+  }
+
+  function openTodayView() {
+    setActiveView("today");
+    refreshTodayData();
+  }
+
+  async function saveWeeklyGoal() {
+    if (weeklyGoalSaving) {
+      return;
+    }
+
+    const goal = {
+      dailyTargetMinutes: Number(dailyGoalInput),
+      weeklyTargetMinutes: Number(weeklyGoalInput),
+    };
+    if (
+      !isPositiveInteger(goal.dailyTargetMinutes) ||
+      !isPositiveInteger(goal.weeklyTargetMinutes)
+    ) {
+      setWeeklyGoalSaveError("Informe metas em minutos como números inteiros positivos.");
+      setWeeklyGoalNotice("");
+      return;
+    }
+
+    setWeeklyGoalSaving(true);
+    setWeeklyGoalSaveError(null);
+    setWeeklyGoalNotice("");
+    try {
+      const response = await fetch("/api/weekly-goal", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(goal),
+      });
+      if (!response.ok) {
+        throw new HttpStatusError(response.status);
+      }
+
+      const result = parseWeeklyGoalResponse(await response.json());
+      if (!result.goal || !result.progress) {
+        throw new Error("Weekly goal update response is incomplete");
+      }
+      setWeeklyGoal(result.goal);
+      setWeeklyGoalProgress(result.progress);
+      setWeeklyGoalState("ready");
+      setWeeklyGoalError(null);
+      setDailyGoalInput(String(goal.dailyTargetMinutes));
+      setWeeklyGoalInput(String(goal.weeklyTargetMinutes));
+      setWeeklyGoalNotice("Meta salva.");
+    } catch (error) {
+      setWeeklyGoalSaveError(
+        error instanceof HttpStatusError && error.status === 400
+          ? "Informe metas em minutos como números inteiros positivos."
+          : "Não foi possível salvar sua meta. Tente novamente.",
+      );
+    } finally {
+      setWeeklyGoalSaving(false);
+    }
+  }
+
   function beginNewNote() {
     const timestamp =
       playerError === null
@@ -1003,7 +1334,34 @@ export default function WorkspaceShell() {
     setNotice(`${spec} será disponibilizada em uma próxima etapa.`);
   }
 
+  function openTodayQueueItem(item: TodayQueueItem) {
+    setActiveView("playlists");
+    if (selectedPlaylistId === item.playlistId && lessonsState === "ready") {
+      const lesson = lessons.find(
+        (candidate) => candidate.id === item.lessonId,
+      );
+      if (lesson) {
+        activateTodayLesson(lesson, item);
+      } else {
+        setNotice(
+          "A aula não está disponível nesta playlist. Atualize a fila e tente novamente.",
+        );
+      }
+      return;
+    }
+
+    pendingTodayItemRef.current = item;
+    setSelectedPlaylistId(item.playlistId);
+    if (selectedPlaylistId !== item.playlistId) {
+      selectedLessonIdRef.current = null;
+      setSelectedLessonId(null);
+    } else if (lessonsState !== "loading") {
+      setLessonsReloadKey((key) => key + 1);
+    }
+  }
+
   function selectPlaylist(playlist: WorkspacePlaylist) {
+    setActiveView("playlists");
     if (playlist.id === selectedPlaylistId) {
       setLessonsReloadKey((key) => key + 1);
       return;
@@ -1026,6 +1384,7 @@ export default function WorkspaceShell() {
       },
       ...current.filter((item) => item.id !== playlist.id),
     ]);
+    setActiveView("playlists");
     setSelectedPlaylistId(playlist.id);
     selectedLessonIdRef.current = null;
     setSelectedLessonId(null);
@@ -1053,6 +1412,7 @@ export default function WorkspaceShell() {
       ]);
     }
 
+    setActiveView("playlists");
     setSelectedPlaylistId(playlistId);
     selectedLessonIdRef.current = null;
     setSelectedLessonId(null);
@@ -1122,22 +1482,34 @@ export default function WorkspaceShell() {
         />
       )}
 
-      <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${dockOpen ? "" : styles.dockCollapsed}`}>
+      <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${dockOpen ? "" : styles.dockCollapsed} ${activeView === "today" ? styles.todayActive : ""}`}>
         <nav className={styles.rail} aria-label="Navegação principal">
           <div className={styles.railItems}>
-            {railItems.map((item) => (
-              <button
-                key={item.label}
-                className={`${styles.railItem} ${item.active ? styles.railItemActive : ""}`}
-                type="button"
-                aria-label={item.label}
-                aria-current={item.active ? "page" : undefined}
-                title={railCollapsed ? item.label : undefined}
-              >
-                <span className={styles.railIcon} aria-hidden="true">{item.icon}</span>
-                {!railCollapsed && <span>{item.label}</span>}
-              </button>
-            ))}
+            {railItems.map((item) => {
+              const isActive =
+                (item.id === "today" && activeView === "today") ||
+                (item.id === "playlists" && activeView === "playlists");
+              return (
+                <button
+                  key={item.id}
+                  className={`${styles.railItem} ${isActive ? styles.railItemActive : ""}`}
+                  type="button"
+                  aria-label={item.label}
+                  aria-current={isActive ? "page" : undefined}
+                  title={railCollapsed ? item.label : undefined}
+                  onClick={() => {
+                    if (item.id === "today") {
+                      openTodayView();
+                    } else if (item.id === "playlists") {
+                      setActiveView("playlists");
+                    }
+                  }}
+                >
+                  <span className={styles.railIcon} aria-hidden="true">{item.icon}</span>
+                  {!railCollapsed && <span>{item.label}</span>}
+                </button>
+              );
+            })}
           </div>
           <button
             className={styles.railToggle}
@@ -1151,7 +1523,229 @@ export default function WorkspaceShell() {
           </button>
         </nav>
 
-        <aside className={styles.secondaryColumn} aria-label="Playlist e aulas">
+        <aside
+          className={styles.secondaryColumn}
+          aria-label={activeView === "today" ? "Fila Hoje e meta" : "Playlist e aulas"}
+        >
+          {activeView === "today" ? (
+            <div className={styles.todayPanel}>
+              <div className={styles.secondaryHeader}>
+                <div>
+                  <span className={styles.cardEyebrow}>SEU WORKSPACE</span>
+                  <h1>Hoje</h1>
+                </div>
+                <button
+                  className={styles.iconButton}
+                  type="button"
+                  aria-label="Atualizar dados de hoje"
+                  onClick={refreshTodayData}
+                >
+                  ↻
+                </button>
+              </div>
+
+              <div className={styles.todayQueueSection}>
+                <div className={styles.todaySectionHeading}>
+                  <span>FILA DE ESTUDO</span>
+                  {todayQueueState === "ready" && (
+                    <span className={styles.tabular}>{todayQueue.length}</span>
+                  )}
+                </div>
+                {todayQueueState === "loading" && (
+                  <p className={styles.loadMessage} role="status">
+                    Carregando fila de hoje…
+                  </p>
+                )}
+                {todayQueueState === "error" && (
+                  <div className={styles.todayError} role="alert">
+                    <span>{todayQueueError}</span>
+                    <button
+                      className={styles.retryButton}
+                      type="button"
+                      aria-label="Recarregar fila de hoje"
+                      onClick={refreshTodayData}
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                )}
+                {todayQueueState === "ready" && todayQueue.length === 0 && (
+                  <div className={styles.todayEmptyState}>
+                    <strong>Sua fila de hoje está vazia.</strong>
+                    <p>As aulas para retomar e revisar aparecerão aqui.</p>
+                  </div>
+                )}
+                {todayQueueState === "ready" && todayQueue.length > 0 && (
+                  <div className={styles.todayQueueList}>
+                    {todayQueue.map((item) => (
+                      <button
+                        key={`${item.lessonId}-${item.reason}`}
+                        className={styles.todayQueueItem}
+                        type="button"
+                        aria-label={`${item.title} · ${getQueueReasonLabel(item.reason)}`}
+                        onClick={() => openTodayQueueItem(item)}
+                      >
+                        <span className={styles.todayQueueMarker} aria-hidden="true">
+                          {item.reason === "resume" ? "↻" : item.reason === "review_due" ? "◷" : "→"}
+                        </span>
+                        <span className={styles.todayQueueCopy}>
+                          <strong>{item.title}</strong>
+                          <small>{getQueueReasonLabel(item.reason)}</small>
+                          {item.lastPositionSeconds > 0 && (
+                            <small className={styles.tabular}>
+                              Retomar em {formatDuration(item.lastPositionSeconds)}
+                            </small>
+                          )}
+                        </span>
+                        <span className={styles.todayQueueArrow} aria-hidden="true">›</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <section className={styles.weeklyGoalPanel} aria-label="Meta de estudo">
+                <div className={styles.todaySectionHeading}>
+                  <span>META DE ESTUDO</span>
+                  {weeklyGoalState === "loading" && (
+                    <span className={styles.goalLoadingDot} aria-label="Carregando meta" />
+                  )}
+                </div>
+                {weeklyGoalState === "error" && (
+                  <div className={styles.todayError} role="alert">
+                    <span>{weeklyGoalError}</span>
+                    <button
+                      className={styles.retryButton}
+                      type="button"
+                      onClick={refreshTodayData}
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                )}
+                {weeklyGoalProgress ? (
+                  <div className={styles.goalProgress}>
+                    <div className={styles.goalProgressLine}>
+                      <span>Hoje</span>
+                      <strong className={styles.tabular}>
+                        {weeklyGoalProgress.todayMinutes} / {weeklyGoalProgress.dailyTargetMinutes} min
+                      </strong>
+                    </div>
+                    <div
+                      className={styles.goalTrack}
+                      role="progressbar"
+                      aria-label="Progresso da meta diária"
+                      aria-valuemin={0}
+                      aria-valuemax={weeklyGoalProgress.dailyTargetMinutes}
+                      aria-valuenow={Math.min(
+                        weeklyGoalProgress.todayMinutes,
+                        weeklyGoalProgress.dailyTargetMinutes,
+                      )}
+                    >
+                      <span
+                        style={{
+                          width: `${Math.min(100, (weeklyGoalProgress.todayMinutes / weeklyGoalProgress.dailyTargetMinutes) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <div className={styles.goalProgressLine}>
+                      <span>Semana</span>
+                      <strong className={styles.tabular}>
+                        {weeklyGoalProgress.weekMinutes} / {weeklyGoalProgress.weeklyTargetMinutes} min
+                      </strong>
+                    </div>
+                    <div
+                      className={styles.goalTrack}
+                      role="progressbar"
+                      aria-label="Progresso da meta semanal"
+                      aria-valuemin={0}
+                      aria-valuemax={weeklyGoalProgress.weeklyTargetMinutes}
+                      aria-valuenow={Math.min(
+                        weeklyGoalProgress.weekMinutes,
+                        weeklyGoalProgress.weeklyTargetMinutes,
+                      )}
+                    >
+                      <span
+                        style={{
+                          width: `${Math.min(100, (weeklyGoalProgress.weekMinutes / weeklyGoalProgress.weeklyTargetMinutes) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  weeklyGoalState === "ready" && (
+                    <p className={styles.goalHint}>
+                      Defina uma meta diária e semanal para acompanhar seu ritmo.
+                    </p>
+                  )
+                )}
+
+                <form
+                  className={styles.weeklyGoalForm}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveWeeklyGoal();
+                  }}
+                >
+                  <label>
+                    <span>Meta diária (minutos)</span>
+                    <input
+                      aria-label="Meta diária (minutos)"
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      value={dailyGoalInput}
+                      onChange={(event) => setDailyGoalInput(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>Meta semanal (minutos)</span>
+                    <input
+                      aria-label="Meta semanal (minutos)"
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      value={weeklyGoalInput}
+                      onChange={(event) => setWeeklyGoalInput(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    className={styles.goalSaveButton}
+                    type="submit"
+                    disabled={weeklyGoalSaving || weeklyGoalState === "loading"}
+                  >
+                    {weeklyGoalSaving ? "Salvando…" : "Salvar meta"}
+                  </button>
+                </form>
+                {weeklyGoalSaveError && (
+                  <div className={styles.todayError} role="alert">
+                    <span>{weeklyGoalSaveError}</span>
+                    <button
+                      className={styles.retryButton}
+                      type="button"
+                      disabled={weeklyGoalSaving}
+                      onClick={() => void saveWeeklyGoal()}
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                )}
+                {weeklyGoalNotice && (
+                  <p className={styles.goalSavedNotice} role="status">
+                    {weeklyGoalNotice}
+                  </p>
+                )}
+                {weeklyGoal && weeklyGoalProgress === null && (
+                  <span className={styles.goalConfiguredNotice}>
+                    Meta configurada
+                  </span>
+                )}
+              </section>
+            </div>
+          ) : (
+            <>
           <div className={styles.secondaryHeader}>
             <div>
               <span className={styles.cardEyebrow}>SEU WORKSPACE</span>
@@ -1309,10 +1903,98 @@ export default function WorkspaceShell() {
               )}
             </>
           )}
+            </>
+          )}
         </aside>
 
         <section className={styles.canvas} aria-label="Área de estudo">
-          {selectedPlaylist ? (
+          {activeView === "today" ? (
+            <div className={styles.todayOverview}>
+              <div className={styles.canvasTopline}>
+                <div className={styles.breadcrumbs}>
+                  <span>Workspace</span>
+                  <span aria-hidden="true">/</span>
+                  <strong>Hoje</strong>
+                </div>
+              </div>
+              <div className={styles.canvasHeading}>
+                <div>
+                  <p className={styles.lessonOverline}>PLANO DE ESTUDO</p>
+                  <h2>Seu foco para hoje</h2>
+                  <p className={styles.lessonByline}>
+                    Retome de onde parou, revise conteúdos vencidos e avance na trilha.
+                  </p>
+                </div>
+              </div>
+              {todayQueueState === "loading" ? (
+                <div className={styles.canvasLoadState} role="status">
+                  Preparando sua fila de estudo…
+                </div>
+              ) : todayQueueState === "error" ? (
+                <div className={styles.canvasLoadState} role="alert">
+                  A fila de hoje está temporariamente indisponível. Tente novamente
+                  pela coluna ao lado.
+                </div>
+              ) : (
+                <>
+                  <div className={styles.todayOverviewGrid}>
+                    <article className={styles.todayMetricCard}>
+                      <span className={styles.cardEyebrow}>RETOMADAS</span>
+                      <strong className={styles.tabular}>
+                        {todayQueue.filter((item) => item.reason === "resume").length}
+                      </strong>
+                      <small>Aulas em andamento</small>
+                    </article>
+                    <article className={styles.todayMetricCard}>
+                      <span className={styles.cardEyebrow}>REVISÕES</span>
+                      <strong className={styles.tabular}>
+                        {todayQueue.filter((item) => item.reason === "review_due").length}
+                      </strong>
+                      <small>Revisões vencidas</small>
+                    </article>
+                    <article className={styles.todayMetricCard}>
+                      <span className={styles.cardEyebrow}>PRÓXIMAS</span>
+                      <strong className={styles.tabular}>
+                        {todayQueue.filter((item) => item.reason === "next_pending").length}
+                      </strong>
+                      <small>Aulas pendentes</small>
+                    </article>
+                  </div>
+                  <section className={styles.todayFocusCard}>
+                    <span className={styles.sectionIcon} aria-hidden="true">◷</span>
+                    <div>
+                      <h3>
+                        {todayQueue.length > 0
+                          ? `${todayQueue.length} ${todayQueue.length === 1 ? "aula na fila" : "aulas na fila"}`
+                          : "Sua fila de hoje está vazia"}
+                      </h3>
+                      <p>
+                        {todayQueue.length > 0
+                          ? "Escolha uma aula na coluna Hoje para abrir o player e continuar."
+                          : "Importe uma playlist ou conclua uma aula para receber sugestões determinísticas."}
+                      </p>
+                    </div>
+                  </section>
+                  {weeklyGoalProgress && (
+                    <section className={styles.todayCanvasGoal}>
+                      <div>
+                        <span className={styles.cardEyebrow}>SEU RITMO NESTA SEMANA</span>
+                        <strong className={styles.tabular}>
+                          {weeklyGoalProgress.weekMinutes} de {weeklyGoalProgress.weeklyTargetMinutes} min
+                        </strong>
+                      </div>
+                      <p>
+                        Hoje:{" "}
+                        <span className={styles.tabular}>
+                          {weeklyGoalProgress.todayMinutes} de {weeklyGoalProgress.dailyTargetMinutes} min
+                        </span>
+                      </p>
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+          ) : selectedPlaylist ? (
             <>
               <div className={styles.canvasTopline}>
                 <div className={styles.breadcrumbs}>
@@ -1412,8 +2094,9 @@ export default function WorkspaceShell() {
                     selectedProgress &&
                     selectedProgress.lastPositionSeconds > 0 &&
                     !(
-                      selectedLessonId === deepLinkTargetLessonId &&
-                      initialSeekSeconds !== null
+                      selectedLessonId === queueSeekTarget?.lessonId ||
+                      (selectedLessonId === deepLinkTargetLessonId &&
+                        initialSeekSeconds !== null)
                     ) && (
                       <p className={styles.resumeNotice} role="status">
                         Retomando de{" "}
