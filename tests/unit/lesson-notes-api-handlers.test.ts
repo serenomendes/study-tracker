@@ -40,6 +40,7 @@ function createRepository(options: {
       return { ...timestampedNote, ...input };
     }),
     update: vi.fn(async () => timestampedNote),
+    syncTopicMarkers: vi.fn(async () => {}),
     delete: vi.fn(async () => true),
   };
 }

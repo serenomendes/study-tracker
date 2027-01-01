@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { TopicMarker } from "../../domain/topics/topic-markers";
 
 export type LessonNoteDto = {
   id: string;
@@ -120,6 +121,24 @@ export function createLessonNotesRepository(client: SupabaseClient) {
       }
 
       return data ? mapLessonNote(data) : null;
+    },
+
+    async syncTopicMarkers(
+      noteId: string,
+      markers: TopicMarker[],
+    ): Promise<void> {
+      const { error } = await client.rpc("sync_note_topic_markers", {
+        p_note_id: noteId,
+        p_markers: markers.map((marker) => ({
+          marker_kind: marker.kind,
+          label: marker.label,
+          slug: marker.slug,
+        })),
+      });
+
+      if (error) {
+        throw error;
+      }
     },
 
     async delete(id: string): Promise<boolean> {
