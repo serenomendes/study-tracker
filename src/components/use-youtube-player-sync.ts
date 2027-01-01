@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -182,6 +183,8 @@ export function useYouTubePlayerSync({
   const playerVideoIdRef = useRef<string | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const initialSeekVideoIdRef = useRef<string | null>(null);
+  const initialSeekSecondsRef = useRef(initialSeekSeconds);
+  const durationSecondsRef = useRef(durationSeconds);
   const [playerView, setPlayerView] = useState<PlayerViewState>({
     videoId: null,
     isReady: false,
@@ -189,6 +192,11 @@ export function useYouTubePlayerSync({
     currentTimeSeconds: 0,
     playerError: null,
   });
+
+  useLayoutEffect(() => {
+    initialSeekSecondsRef.current = initialSeekSeconds;
+    durationSecondsRef.current = durationSeconds;
+  }, [durationSeconds, initialSeekSeconds]);
 
   const stateMatchesVideo = playerView.videoId === videoId && videoId !== null;
   const isReady = stateMatchesVideo && playerView.isReady;
@@ -214,10 +222,14 @@ export function useYouTubePlayerSync({
     const target = containerRef.current;
 
     if (initialSeekVideoIdRef.current !== videoId) {
+      const requestedSeek = initialSeekSecondsRef.current;
       pendingSeekRef.current =
-        initialSeekSeconds === null || initialSeekSeconds === undefined
+        requestedSeek === null || requestedSeek === undefined
           ? null
-          : captureTimestampOnPause(initialSeekSeconds, durationSeconds);
+          : captureTimestampOnPause(
+              requestedSeek,
+              durationSecondsRef.current,
+            );
       initialSeekVideoIdRef.current = videoId;
     } else {
       pendingSeekRef.current = null;
@@ -353,7 +365,7 @@ export function useYouTubePlayerSync({
         playerVideoIdRef.current = null;
       }
     };
-  }, [durationSeconds, initialSeekSeconds, videoId]);
+  }, [videoId]);
 
   useEffect(() => {
     if (!isPlaying || !videoId) {
