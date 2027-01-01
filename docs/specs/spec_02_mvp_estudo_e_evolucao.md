@@ -55,6 +55,11 @@
 - Uma **meta** (`study_goals`) agrupa o "para quê" (ex.: *Backend*, *Concurso*) e pode vincular uma ou mais playlists.
 - A **grade semanal** (`weekly_plan_blocks`) define blocos simples por `day_of_week` (0–6), `target_minutes` e `goal_id` (ou `playlist_id` opcional).
 - A visão **Hoje** exibe: (1) blocos agendados para o dia da semana atual, (2) aulas `in_progress` para retomada imediata, (3) próximas aulas `pending` dentro da meta.
+- Revisões vencem deterministicamente em `1`, `3`, `7`, `14` e `30` dias após `completed_at`; um `last_reviewed_at` posterior ao marco considera esse marco revisado.
+- A fila prioriza retomadas (`in_progress`, com a sessão mais antiga primeiro), revisões vencidas e depois aulas `pending`.
+- `GET /api/today-queue?playlistId=<uuid>` usa a playlist solicitada quando ela existe; caso contrário, usa a playlist da sessão mais recente, desempata sessões simultâneas por `lessons.updated_at` e, sem atividade registrada, inclui pendentes de todas as playlists ordenadas por posição e criação.
+- Cada item da fila inclui `lessonId`, `playlistId`, `title`, `progressStatus`, `lastPositionSeconds`, `reason` e `deepLinkUrl`; posições salvas positivas entram no deep link como `?t=<segundos>`.
+- A meta global configurável mantém alvos positivos de minutos por dia e semana. O progresso agrega sessões pela data UTC e pela semana UTC iniciada na segunda-feira.
 
 ### F4 — Dashboard de Evolução
 - `% concluído`: `aulas completed / total de aulas` (se total = 0, retornar `0`).
@@ -82,6 +87,7 @@
 - **Nova tabela `study_goals`:** `id uuid pk`, `title text not null`, `description text`, `target_date date null`, `created_at timestamptz`.
 - **Nova tabela `weekly_plan_blocks`:** `id uuid pk`, `goal_id uuid fk cascade`, `playlist_id uuid null fk set null`, `day_of_week smallint check (0..6)`, `target_minutes integer check (> 0)`.
 - **Reuso de `study_sessions` (já existente na `0001`):** garantir `GRANT SELECT, INSERT, UPDATE` mínimo para `service_role` na migration `0004`.
+- **Migration `0006` (F3):** adicionar `lessons.updated_at` com atualização automática e a tabela singleton `weekly_study_goals` para os alvos diários/semanais; RLS permanece habilitado e o acesso fica restrito ao `service_role`.
 
 ---
 
@@ -92,6 +98,9 @@
 | `GET /api/lessons/[id]/progress` | — | `{ lessonId, status, lastPositionSeconds, completedAt }` | `400`, `404`, `500` |
 | `PATCH /api/lessons/[id]/progress` | `{ status?, lastPositionSeconds? }` | `{ lessonId, status, lastPositionSeconds, completedAt }` | `400`, `404`, `500` |
 | `POST /api/study-sessions` | `{ lessonId, durationSeconds, startedAt?, endedAt? }` | `{ id, lessonId, durationSeconds, startedAt }` | `400`, `404`, `500` |
+| `GET /api/today-queue?playlistId=<uuid>` | — | `{ items, goalProgress }` | `500` |
+| `GET /api/weekly-goal` | — | `{ goal, progress }` | `500` |
+| `PUT /api/weekly-goal` | `{ dailyTargetMinutes, weeklyTargetMinutes }` | `{ goal, progress }` | `400`, `500` |
 | `GET / PUT /api/lessons/[id]/note` | `{ contentMd }` | `{ lessonId, contentMd, updatedAt }` | `400`, `404`, `500` |
 | `GET / POST / DELETE /api/lessons/[id]/resources` | `{ title, url, kind }` | lista ou item criado | `400`, `404`, `500` |
 | `GET / POST /api/goals` | `{ title, description?, targetDate? }` | metas com `%` concluído | `400`, `500` |
