@@ -181,7 +181,7 @@ export function useYouTubePlayerSync({
   const playerRef = useRef<YouTubePlayer | null>(null);
   const playerVideoIdRef = useRef<string | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
-  const deepLinkConsumedRef = useRef(false);
+  const initialSeekVideoIdRef = useRef<string | null>(null);
   const [playerView, setPlayerView] = useState<PlayerViewState>({
     videoId: null,
     isReady: false,
@@ -213,12 +213,12 @@ export function useYouTubePlayerSync({
     let active = true;
     const target = containerRef.current;
 
-    if (!deepLinkConsumedRef.current) {
+    if (initialSeekVideoIdRef.current !== videoId) {
       pendingSeekRef.current =
         initialSeekSeconds === null || initialSeekSeconds === undefined
           ? null
           : captureTimestampOnPause(initialSeekSeconds, durationSeconds);
-      deepLinkConsumedRef.current = true;
+      initialSeekVideoIdRef.current = videoId;
     } else {
       pendingSeekRef.current = null;
     }

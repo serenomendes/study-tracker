@@ -3,10 +3,12 @@
 import Link from "next/link";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
 } from "react";
+import type { LessonProgressStatus } from "../../domain/lessons/lesson-progress";
 import {
   parseDeepLinkTimestamp,
   parseTimestampInput,
@@ -41,6 +43,13 @@ type PlaylistLesson = {
   status: "available";
 };
 
+type LessonProgressDto = {
+  lessonId: string;
+  status: LessonProgressStatus;
+  lastPositionSeconds: number;
+  completedAt: string | null;
+};
+
 type LessonPlaylist = Omit<WorkspacePlaylist, "lessonCount">;
 type LoadState = "idle" | "loading" | "ready" | "error";
 
@@ -58,8 +67,30 @@ type NoteEditorState = {
   isGeneral: boolean;
 };
 
+type ActivePlaybackSession = {
+  lessonId: string;
+  startedAtMs: number;
+  startedAt: string;
+  lastPositionSeconds: number;
+};
+
+type ProgressRetryAction = {
+  lessonId: string;
+  method: "PATCH" | "POST";
+  url: string;
+  body: string;
+};
+
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isLessonProgressStatus(value: unknown): value is LessonProgressStatus {
+  return (
+    value === "pending" ||
+    value === "in_progress" ||
+    value === "completed"
+  );
 }
 
 class HttpStatusError extends Error {
@@ -192,6 +223,25 @@ function parseLessonNotes(value: unknown): WorkspaceLessonNote[] {
   return value.items.map(parseLessonNote);
 }
 
+function parseLessonProgress(value: unknown): LessonProgressDto {
+  if (
+    !isRecord(value) ||
+    typeof value.lessonId !== "string" ||
+    !isLessonProgressStatus(value.status) ||
+    !isNonNegativeInteger(value.lastPositionSeconds) ||
+    (typeof value.completedAt !== "string" && value.completedAt !== null)
+  ) {
+    throw new Error("Invalid lesson progress response");
+  }
+
+  return {
+    lessonId: value.lessonId,
+    status: value.status,
+    lastPositionSeconds: value.lastPositionSeconds,
+    completedAt: value.completedAt,
+  };
+}
+
 function parseLessonNoteItem(value: unknown): WorkspaceLessonNote {
   if (!isRecord(value) || !("item" in value)) {
     throw new Error("Invalid lesson note response");
@@ -236,6 +286,27 @@ function getNotesErrorMessage(): string {
   return "Não foi possível carregar as notas desta aula.";
 }
 
+function getProgressErrorMessage(error: unknown): string {
+  if (error instanceof HttpStatusError && error.status === 400) {
+    return "O progresso desta aula contém dados inválidos.";
+  }
+  if (error instanceof HttpStatusError && error.status === 404) {
+    return "Esta aula não foi encontrada. Atualize a playlist e tente novamente.";
+  }
+  return "Não foi possível carregar ou salvar o progresso desta aula.";
+}
+
+function getProgressStatusLabel(status: LessonProgressStatus): string {
+  switch (status) {
+    case "pending":
+      return "Pendente";
+    case "in_progress":
+      return "Em andamento";
+    case "completed":
+      return "Concluída";
+  }
+}
+
 function getNoteActionErrorMessage(error: unknown): string {
   if (error instanceof HttpStatusError && error.status === 404) {
     return "Esta nota não foi encontrada. Atualize a lista e tente novamente.";
@@ -263,6 +334,18 @@ export default function WorkspaceShell() {
   const [playlistsState, setPlaylistsState] = useState<LoadState>("loading");
   const [lessonsState, setLessonsState] = useState<LoadState>("idle");
   const [lessonsError, setLessonsError] = useState<string | null>(null);
+  const [progressByLessonId, setProgressByLessonId] = useState<
+    Record<string, LessonProgressDto>
+  >({});
+  const [progressLessonId, setProgressLessonId] = useState<string | null>(null);
+  const [progressState, setProgressState] = useState<LoadState>("idle");
+  const [progressError, setProgressError] = useState<string | null>(null);
+  const [progressActionError, setProgressActionError] = useState<string | null>(
+    null,
+  );
+  const [progressRetryAction, setProgressRetryAction] =
+    useState<ProgressRetryAction | null>(null);
+  const [progressActionBusy, setProgressActionBusy] = useState(false);
   const [notes, setNotes] = useState<WorkspaceLessonNote[]>([]);
   const [notesLessonId, setNotesLessonId] = useState<string | null>(null);
   const [notesState, setNotesState] = useState<LoadState>("idle");
@@ -274,6 +357,7 @@ export default function WorkspaceShell() {
   const [clickedNoteId, setClickedNoteId] = useState<string | null>(null);
   const [playlistsReloadKey, setPlaylistsReloadKey] = useState(0);
   const [lessonsReloadKey, setLessonsReloadKey] = useState(0);
+  const [progressReloadKey, setProgressReloadKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [initialSeekSeconds] = useState<number | null>(() =>
@@ -281,6 +365,11 @@ export default function WorkspaceShell() {
       ? null
       : parseDeepLinkTimestamp(new URLSearchParams(window.location.search)),
   );
+  const [deepLinkTargetLessonId, setDeepLinkTargetLessonId] = useState<
+    string | null
+  >(null);
+  const playbackSessionRef = useRef<ActivePlaybackSession | null>(null);
+  const currentTimeRef = useRef(0);
   const noteElements = useRef(new Map<string, HTMLLIElement>());
   const notesRequestRevision = useRef(0);
 
@@ -288,6 +377,25 @@ export default function WorkspaceShell() {
     playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
   const selectedLesson =
     lessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
+  const selectedProgress = selectedLessonId
+    ? progressByLessonId[selectedLessonId] ?? null
+    : null;
+  const selectedProgressState: LoadState = !selectedLessonId
+    ? "idle"
+    : progressLessonId === selectedLessonId
+      ? progressState
+      : "loading";
+  const selectedInitialSeekSeconds =
+    selectedLessonId === deepLinkTargetLessonId &&
+    initialSeekSeconds !== null
+      ? initialSeekSeconds
+      : selectedProgress && selectedProgress.lastPositionSeconds > 0
+        ? selectedProgress.lastPositionSeconds
+        : null;
+  const canLoadPlayer =
+    selectedLesson !== null &&
+    selectedProgressState !== "loading" &&
+    selectedProgressState !== "idle";
   const visibleNotes =
     notesLessonId === selectedLessonId ? notes : [];
   const visibleNotesState: LoadState = !selectedLessonId
@@ -300,15 +408,19 @@ export default function WorkspaceShell() {
   const {
     containerRef: playerContainerRef,
     isPlaying,
+    currentTimeSeconds,
     activeNoteId,
     playerError,
     pauseAndCaptureTimestamp,
     seekTo,
   } = useYouTubePlayerSync({
-    videoId: selectedLesson?.youtubeVideoId ?? null,
+    videoId:
+      canLoadPlayer && selectedLesson
+        ? selectedLesson.youtubeVideoId
+        : null,
     notes: visibleNotes,
     durationSeconds: selectedLesson?.durationSeconds,
-    initialSeekSeconds,
+    initialSeekSeconds: selectedInitialSeekSeconds,
   });
   const highlightedNoteId =
     activeNoteId ?? (isPlaying ? null : clickedNoteId);
@@ -420,6 +532,55 @@ export default function WorkspaceShell() {
 
     const lessonId = selectedLessonId;
     const controller = new AbortController();
+    let active = true;
+
+    async function loadProgress() {
+      setProgressLessonId(lessonId);
+      setProgressState("loading");
+      setProgressError(null);
+      setProgressActionError(null);
+      setProgressRetryAction(null);
+      try {
+        const response = await fetch(
+          `/api/lessons/${encodeURIComponent(lessonId)}/progress`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new HttpStatusError(response.status);
+        }
+
+        const result = parseLessonProgress(await response.json());
+        if (!active || result.lessonId !== lessonId) {
+          return;
+        }
+
+        setProgressByLessonId((current) => ({
+          ...current,
+          [lessonId]: result,
+        }));
+        setProgressState("ready");
+      } catch (error) {
+        if (active && !controller.signal.aborted) {
+          setProgressError(getProgressErrorMessage(error));
+          setProgressState("error");
+        }
+      }
+    }
+
+    void loadProgress();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedLessonId, progressReloadKey]);
+
+  useEffect(() => {
+    if (!selectedLessonId) {
+      return;
+    }
+
+    const lessonId = selectedLessonId;
+    const controller = new AbortController();
     const requestRevision = ++notesRequestRevision.current;
     let active = true;
 
@@ -471,6 +632,127 @@ export default function WorkspaceShell() {
     };
   }, [selectedLessonId, notesReloadKey]);
 
+  useLayoutEffect(() => {
+    currentTimeRef.current = Math.max(0, Math.floor(currentTimeSeconds));
+    const session = playbackSessionRef.current;
+    if (session?.lessonId === selectedLessonId) {
+      session.lastPositionSeconds = currentTimeRef.current;
+    }
+  }, [currentTimeSeconds, selectedLessonId]);
+
+  useEffect(() => {
+    if (!selectedLessonId || !isPlaying) {
+      return;
+    }
+
+    const startedAtMs = Date.now();
+    const session: ActivePlaybackSession = {
+      lessonId: selectedLessonId,
+      startedAtMs,
+      startedAt: new Date(startedAtMs).toISOString(),
+      lastPositionSeconds: currentTimeRef.current,
+    };
+    playbackSessionRef.current = session;
+
+    return () => {
+      if (playbackSessionRef.current !== session) {
+        return;
+      }
+      playbackSessionRef.current = null;
+
+      if (session.lastPositionSeconds > 0) {
+        void (async () => {
+          try {
+            const response = await fetch(
+              `/api/lessons/${encodeURIComponent(session.lessonId)}/progress`,
+              {
+                method: "PATCH",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  lastPositionSeconds: session.lastPositionSeconds,
+                }),
+              },
+            );
+            if (!response.ok) {
+              throw new HttpStatusError(response.status);
+            }
+
+            const result = parseLessonProgress(await response.json());
+            if (result.lessonId !== session.lessonId) {
+              throw new Error("Invalid lesson progress response");
+            }
+            setProgressByLessonId((current) => ({
+              ...current,
+              [session.lessonId]: result,
+            }));
+          } catch (error) {
+            if (selectedLessonIdRef.current === session.lessonId) {
+              setProgressActionError(getProgressErrorMessage(error));
+              setProgressRetryAction({
+                lessonId: session.lessonId,
+                method: "PATCH",
+                url: `/api/lessons/${encodeURIComponent(session.lessonId)}/progress`,
+                body: JSON.stringify({
+                  lastPositionSeconds: session.lastPositionSeconds,
+                }),
+              });
+            }
+          }
+        })();
+      }
+
+      const durationSeconds = Math.floor(
+        (Date.now() - session.startedAtMs) / 1000,
+      );
+      if (durationSeconds > 0) {
+        void (async () => {
+          try {
+            const response = await fetch("/api/study-sessions", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                lessonId: session.lessonId,
+                durationSeconds,
+                startedAt: session.startedAt,
+              }),
+            });
+            if (!response.ok) {
+              throw new HttpStatusError(response.status);
+            }
+            setProgressByLessonId((current) => {
+              const lessonProgress = current[session.lessonId];
+              if (!lessonProgress || lessonProgress.status !== "pending") {
+                return current;
+              }
+              return {
+                ...current,
+                [session.lessonId]: {
+                  ...lessonProgress,
+                  status: "in_progress",
+                  completedAt: null,
+                },
+              };
+            });
+          } catch (error) {
+            if (selectedLessonIdRef.current === session.lessonId) {
+              setProgressActionError(getProgressErrorMessage(error));
+              setProgressRetryAction({
+                lessonId: session.lessonId,
+                method: "POST",
+                url: "/api/study-sessions",
+                body: JSON.stringify({
+                  lessonId: session.lessonId,
+                  durationSeconds,
+                  startedAt: session.startedAt,
+                }),
+              });
+            }
+          }
+        })();
+      }
+    };
+  }, [isPlaying, selectedLessonId]);
+
   useEffect(() => {
     if (!highlightedNoteId) {
       return;
@@ -479,6 +761,109 @@ export default function WorkspaceShell() {
       .get(highlightedNoteId)
       ?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }, [highlightedNoteId]);
+
+  async function updateLessonStatus(status: LessonProgressStatus) {
+    if (!selectedLessonId || progressActionBusy) {
+      return;
+    }
+
+    const lessonId = selectedLessonId;
+    setProgressActionBusy(true);
+    setProgressActionError(null);
+    try {
+      const response = await fetch(
+        `/api/lessons/${encodeURIComponent(lessonId)}/progress`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status }),
+        },
+      );
+      if (!response.ok) {
+        throw new HttpStatusError(response.status);
+      }
+
+      const result = parseLessonProgress(await response.json());
+      if (result.lessonId !== lessonId) {
+        throw new Error("Invalid lesson progress response");
+      }
+      if (selectedLessonIdRef.current === lessonId) {
+        setProgressByLessonId((current) => ({
+          ...current,
+          [lessonId]: result,
+        }));
+        setProgressActionError(null);
+        setProgressRetryAction(null);
+      }
+    } catch (error) {
+      if (selectedLessonIdRef.current === lessonId) {
+        setProgressActionError(getProgressErrorMessage(error));
+        setProgressRetryAction({
+          lessonId,
+          method: "PATCH",
+          url: `/api/lessons/${encodeURIComponent(lessonId)}/progress`,
+          body: JSON.stringify({ status }),
+        });
+      }
+    } finally {
+      setProgressActionBusy(false);
+    }
+  }
+
+  async function retryProgressAction() {
+    const action = progressRetryAction;
+    if (!action || progressActionBusy) {
+      return;
+    }
+
+    setProgressActionBusy(true);
+    try {
+      const response = await fetch(action.url, {
+        method: action.method,
+        headers: { "content-type": "application/json" },
+        body: action.body,
+      });
+      if (!response.ok) {
+        throw new HttpStatusError(response.status);
+      }
+
+      if (action.method === "PATCH") {
+        const result = parseLessonProgress(await response.json());
+        if (result.lessonId !== action.lessonId) {
+          throw new Error("Invalid lesson progress response");
+        }
+        setProgressByLessonId((current) => ({
+          ...current,
+          [action.lessonId]: result,
+        }));
+      } else {
+        setProgressByLessonId((current) => {
+          const lessonProgress = current[action.lessonId];
+          if (!lessonProgress || lessonProgress.status !== "pending") {
+            return current;
+          }
+          return {
+            ...current,
+            [action.lessonId]: {
+              ...lessonProgress,
+              status: "in_progress",
+              completedAt: null,
+            },
+          };
+        });
+      }
+      if (selectedLessonIdRef.current === action.lessonId) {
+        setProgressActionError(null);
+        setProgressRetryAction(null);
+      }
+    } catch (error) {
+      if (selectedLessonIdRef.current === action.lessonId) {
+        setProgressActionError(getProgressErrorMessage(error));
+      }
+    } finally {
+      setProgressActionBusy(false);
+    }
+  }
 
   function beginNewNote() {
     const timestamp =
@@ -877,35 +1262,49 @@ export default function WorkspaceShell() {
               )}
               {lessonsState === "ready" && lessons.length > 0 && (
                 <div className={styles.lessonList}>
-                  {lessons.map((lesson) => (
-                    <button
-                      key={lesson.id}
-                      className={`${styles.lessonItem} ${selectedLessonId === lesson.id ? styles.lessonItemActive : ""}`}
-                      type="button"
-                      aria-label={`${formatPosition(lesson.position)} ${lesson.title} ${formatDuration(lesson.durationSeconds)}`}
-                      aria-pressed={selectedLessonId === lesson.id}
-                      onClick={() => {
-                        selectedLessonIdRef.current = lesson.id;
-                        setSelectedLessonId(lesson.id);
-                        setClickedNoteId(null);
-                        setNoteEditor(null);
-                        setNoteActionError(null);
-                      }}
-                    >
-                      <span className={`${styles.lessonNumber} ${styles.tabular}`}>
-                        {formatPosition(lesson.position)}
-                      </span>
-                      <span className={styles.lessonInfo}>
-                        <strong>{lesson.title}</strong>
-                        <small className={styles.tabular}>
-                          {formatDuration(lesson.durationSeconds)}
-                        </small>
-                      </span>
-                      {selectedLessonId === lesson.id && (
-                        <span className={styles.nowPlaying} aria-label="Aula selecionada" />
-                      )}
-                    </button>
-                  ))}
+                  {lessons.map((lesson) => {
+                    const lessonProgress = progressByLessonId[lesson.id];
+                    return (
+                      <button
+                        key={lesson.id}
+                        className={`${styles.lessonItem} ${selectedLessonId === lesson.id ? styles.lessonItemActive : ""}`}
+                        type="button"
+                        aria-label={`${formatPosition(lesson.position)} ${lesson.title} ${formatDuration(lesson.durationSeconds)}`}
+                        aria-pressed={selectedLessonId === lesson.id}
+                        onClick={() => {
+                          selectedLessonIdRef.current = lesson.id;
+                          if (
+                            initialSeekSeconds !== null &&
+                            deepLinkTargetLessonId === null
+                          ) {
+                            setDeepLinkTargetLessonId(lesson.id);
+                          }
+                          setSelectedLessonId(lesson.id);
+                          setClickedNoteId(null);
+                          setNoteEditor(null);
+                          setNoteActionError(null);
+                        }}
+                      >
+                        <span className={`${styles.lessonNumber} ${styles.tabular}`}>
+                          {formatPosition(lesson.position)}
+                        </span>
+                        <span className={styles.lessonInfo}>
+                          <strong>{lesson.title}</strong>
+                          <small className={styles.tabular}>
+                            {formatDuration(lesson.durationSeconds)}
+                          </small>
+                          {lessonProgress && (
+                            <small className={styles.lessonProgressStatus}>
+                              {getProgressStatusLabel(lessonProgress.status)}
+                            </small>
+                          )}
+                        </span>
+                        {selectedLessonId === lesson.id && (
+                          <span className={styles.nowPlaying} aria-label="Aula selecionada" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </>
@@ -949,6 +1348,83 @@ export default function WorkspaceShell() {
                   />
                 )}
               </div>
+
+              {selectedLesson && (
+                <section
+                  className={styles.progressPanel}
+                  aria-label="Progresso da aula"
+                >
+                  {selectedProgressState === "loading" && (
+                    <p className={styles.progressMessage} role="status">
+                      Carregando progresso…
+                    </p>
+                  )}
+                  {selectedProgressState === "error" && (
+                    <div className={styles.progressError} role="alert">
+                      <span>{progressError}</span>
+                      <button
+                        className={styles.retryButton}
+                        type="button"
+                        onClick={() =>
+                          setProgressReloadKey((key) => key + 1)
+                        }
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  )}
+                  {selectedProgressState === "ready" && selectedProgress && (
+                    <label className={styles.progressSelectLabel}>
+                      <span>Status da aula</span>
+                      <select
+                        aria-label="Status da aula"
+                        value={selectedProgress.status}
+                        disabled={progressActionBusy}
+                        onChange={(event) => {
+                          const status = event.currentTarget.value;
+                          if (isLessonProgressStatus(status)) {
+                            void updateLessonStatus(status);
+                          }
+                        }}
+                      >
+                        <option value="pending">Pendente</option>
+                        <option value="in_progress">Em andamento</option>
+                        <option value="completed">Concluída</option>
+                      </select>
+                    </label>
+                  )}
+                  {progressActionError && (
+                    <div className={styles.progressError} role="alert">
+                      <span>{progressActionError}</span>
+                      {progressRetryAction && (
+                        <button
+                          className={styles.retryButton}
+                          type="button"
+                          disabled={progressActionBusy}
+                          onClick={() => void retryProgressAction()}
+                        >
+                          Tentar novamente
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {selectedProgressState === "ready" &&
+                    selectedProgress &&
+                    selectedProgress.lastPositionSeconds > 0 &&
+                    !(
+                      selectedLessonId === deepLinkTargetLessonId &&
+                      initialSeekSeconds !== null
+                    ) && (
+                      <p className={styles.resumeNotice} role="status">
+                        Retomando de{" "}
+                        <span className={styles.tabular}>
+                          {formatDuration(selectedProgress.lastPositionSeconds)}
+                        </span>
+                        .
+                      </p>
+                    )}
+                </section>
+              )}
 
               {selectedLesson ? (
                 <>
