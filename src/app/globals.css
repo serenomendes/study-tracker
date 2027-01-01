@@ -2,24 +2,31 @@
 
 :root {
   color-scheme: light;
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --brand-ink: #002537;
+  --brand-primary: #066e9a;
+  --brand-accent: #54c3f0;
+  --surface-canvas: #f7fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #ebf3f7;
+  --border-subtle: #cbdce6;
+  --background: var(--surface-canvas);
+  --foreground: var(--brand-ink);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-brand-navy: #0f2942;
-  --color-brand-cyan: #0284c7;
-  --color-brand-cyan-hover: #0369a1;
-  --color-surface-app: #f8fafc;
-  --color-surface-card: #ffffff;
-  --color-border-subtle: #e2e8f0;
-  --color-text-primary: #0f172a;
-  --color-text-secondary: #475569;
-  --color-text-muted: #64748b;
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--surface-canvas);
+  --color-foreground: var(--brand-ink);
+  --color-brand-navy: var(--brand-ink);
+  --color-brand-cyan: var(--brand-primary);
+  --color-brand-cyan-hover: var(--brand-ink);
+  --color-surface-app: var(--surface-canvas);
+  --color-surface-card: var(--surface-card);
+  --color-border-subtle: var(--border-subtle);
+  --color-text-primary: var(--brand-ink);
+  --color-text-secondary: #315466;
+  --color-text-muted: #607989;
+  --font-sans: var(--font-kanit);
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
@@ -27,5 +34,5 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-kanit), Arial, Helvetica, sans-serif;
 }

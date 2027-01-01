@@ -2,15 +2,16 @@
   width: min(100%, 1120px);
   margin: 0 auto;
   padding: 32px 28px 56px;
-  color: var(--color-text-primary, #0f172a);
+  color: var(--brand-ink);
+  background: var(--surface-canvas);
 }
 
 .pageHeader,
 .section,
 .statusCard {
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card, 0.75rem);
-  background: var(--color-surface-card, #fff);
+  background: var(--surface-card);
 }
 
 .pageHeader {
@@ -73,9 +74,9 @@
   width: 38px;
   height: 38px;
   place-items: center;
-  border: 1px solid #bae6fd;
-  background: #f0f9ff;
-  color: var(--color-brand-cyan-hover, #0369a1);
+  border: 1px solid var(--brand-accent);
+  background: var(--surface-subtle);
+  color: var(--brand-ink);
   font-size: 1.2rem;
   font-weight: 700;
 }
@@ -128,9 +129,9 @@
 .emptyState {
   display: block;
   padding: 15px 16px;
-  border: 1px solid var(--color-border-subtle, #e2e8f0);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md, 0.5rem);
-  background: #fff;
+  background: var(--surface-card);
 }
 
 .noteCard {
@@ -182,14 +183,16 @@
 
 .relatedBadge {
   padding: 7px 11px;
-  border: 1px solid #bae6fd;
-  background: #f0f9ff;
-  color: #075985;
+  border: 1px solid var(--brand-accent);
+  background: var(--surface-subtle);
+  color: var(--brand-ink);
   text-decoration: none;
 }
 
 .relatedBadge:hover {
-  background: #e0f2fe;
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+  background: var(--surface-card);
 }
 
 .resourceTitleRow {

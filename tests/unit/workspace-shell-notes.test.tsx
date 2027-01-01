@@ -189,6 +189,34 @@ describe("workspace lesson notes", () => {
     ]);
   });
 
+  it("renders note markers as independent links to their topic pages", async () => {
+    installWorkspaceFetch(async () =>
+      Response.json({
+        items: [
+          {
+            ...noteAt125,
+            contentMd: "Revisar #TypeScript e @React.",
+          },
+        ],
+      }),
+    );
+    render(<WorkspaceShell />);
+    await selectLesson();
+
+    const noteList = await screen.findByRole("list", {
+      name: "Notas da aula",
+    });
+    const topicLink = within(noteList).getByRole("link", {
+      name: "#TypeScript",
+    });
+    const referenceLink = within(noteList).getByRole("link", {
+      name: "@React",
+    });
+
+    expect(topicLink.getAttribute("href")).toBe("/topics/typescript");
+    expect(referenceLink.getAttribute("href")).toBe("/topics/react");
+  });
+
   it("shows a clear empty state when an aula has no notes", async () => {
     installWorkspaceFetch();
     render(<WorkspaceShell />);
