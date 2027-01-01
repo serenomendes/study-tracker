@@ -73,7 +73,7 @@ describe("workspace brand navigation", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the hub and export entries visibly disabled with their explanations", async () => {
+  it("keeps the hub disabled and explains why export is unavailable without data", async () => {
     installFetch();
     render(<WorkspaceShell />);
 
@@ -93,7 +93,7 @@ describe("workspace brand navigation", () => {
         exportButton.getAttribute("aria-disabled") === "true",
     ).toBe(true);
     expect(exportButton.getAttribute("title")).toBe(
-      "Disponível na etapa F5 (exportação determinística)",
+      "Exportação indisponível: não há dados para exportar.",
     );
   });
 
