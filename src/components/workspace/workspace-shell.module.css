@@ -244,74 +244,76 @@
 }
 
 .workspaceGrid {
-  --rail-width: 70px;
-  --secondary-width: 285px;
-  --dock-width: 345px;
+  --outline-width: 300px;
+  --notes-width: 360px;
   display: grid;
   min-height: calc(100vh - 72px);
-  grid-template-columns: var(--rail-width) var(--secondary-width) minmax(370px, 1fr) var(--dock-width);
-  grid-template-areas: "rail secondary canvas dock";
+  grid-template-columns:
+    minmax(0, var(--outline-width))
+    minmax(0, 1fr)
+    minmax(300px, var(--notes-width));
+  grid-template-areas: "outline canvas notes";
   transition: grid-template-columns 180ms ease;
 }
 
 .railCollapsed {
-  --rail-width: 70px;
+  --outline-width: 64px;
 }
 
-.workspaceGrid:not(.railCollapsed) {
-  --rail-width: 186px;
-}
-
-.dockCollapsed {
-  --dock-width: 54px;
+.playlistOutline {
+  display: flex;
+  min-width: 0;
+  min-height: calc(100vh - 72px);
+  grid-area: outline;
+  flex-direction: column;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--surface-card);
 }
 
 .rail {
   display: flex;
-  grid-area: rail;
-  min-height: calc(100vh - 72px);
-  flex-direction: column;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  padding: 17px 9px 13px;
-  border-right: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-card);
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .railItems {
-  display: grid;
-  width: 100%;
-  gap: 8px;
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .railItem,
 .railToggle {
   display: flex;
-  width: 100%;
-  min-height: 43px;
+  min-height: 35px;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 0 11px;
+  gap: 7px;
+  padding: 0 8px;
   border: 0;
   border-radius: 8px;
-  color: #64748b;
+  color: var(--brand-ink);
   background: transparent;
-  font-size: 11px;
-  font-weight: 550;
+  font-size: 10px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
 .railItem:hover,
 .railToggle:hover {
-  color: var(--color-brand-navy);
-  background: #f3f7fa;
+  color: var(--brand-primary);
+  background: var(--surface-subtle);
 }
 
 .railItemActive {
-  color: var(--color-brand-navy);
-  background: #eaf3f9;
+  color: var(--brand-primary);
+  background: var(--surface-subtle);
   font-weight: 700;
 }
 
@@ -335,16 +337,48 @@
 
 .railToggle {
   justify-content: center;
-  color: #94a3b8;
-  font-size: 11px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.railCollapsed .rail {
+  flex-direction: column;
+  padding: 9px 7px;
+}
+
+.railCollapsed .railItems {
+  flex-direction: column;
+}
+
+.railCollapsed .railItem,
+.railCollapsed .railToggle {
+  width: 100%;
+  padding: 0;
 }
 
 .secondaryColumn {
-  grid-area: secondary;
   min-width: 0;
-  padding: 25px 15px 18px;
-  border-right: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-card);
+  flex: 1 1 auto;
+  padding: 18px 15px;
+  overflow-y: auto;
+  background: var(--surface-card);
+}
+
+.railCollapsed .secondaryColumn {
+  display: none;
+}
+
+.notesColumn {
+  display: flex;
+  min-width: 0;
+  min-height: calc(100vh - 72px);
+  grid-area: notes;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 15px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--surface-card);
 }
 
 .secondaryHeader,
@@ -548,6 +582,11 @@
 .lessonInfo .lessonProgressStatus {
   color: var(--color-text-secondary);
   font-weight: 650;
+}
+
+.lessonInfo .lessonProgressPercent {
+  color: var(--brand-primary);
+  font-weight: 700;
 }
 
 .nowPlaying {
@@ -1094,36 +1133,35 @@
   line-height: 1.5;
 }
 
-.canvasSectionHeader {
+.quickCaptureCard {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 25px;
+  gap: 18px;
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-card);
 }
 
-.canvasSectionHeader > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sectionIcon {
-  display: grid;
-  width: 27px;
-  height: 27px;
-  place-items: center;
-  border: 1px solid #dceaf2;
-  border-radius: 7px;
-  color: var(--color-brand-cyan);
-  background: white;
-  font-size: 14px;
-}
-
-.canvasSectionHeader h3 {
-  margin: 0;
-  color: var(--color-brand-navy);
-  font-size: 13px;
+.quickCaptureCard h3 {
+  margin: 4px 0 0;
+  color: var(--brand-ink);
+  font-size: 15px;
   letter-spacing: -0.02em;
+}
+
+.quickCaptureCard p {
+  margin: 5px 0;
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.quickCaptureCount {
+  color: var(--color-text-muted);
+  font-size: 9px;
 }
 
 .noteCount {
@@ -1514,6 +1552,7 @@
 .playlistNotesTabs {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   padding: 3px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -1664,6 +1703,18 @@
   background: var(--color-surface-card);
 }
 
+.playlistNoteCardActive {
+  border-color: var(--brand-accent);
+  background: #f2faff;
+  box-shadow: inset 3px 0 0 var(--brand-accent);
+}
+
+.playlistNoteActions {
+  display: inline-flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
 .playlistNoteLesson {
   overflow: hidden;
   color: var(--color-text-secondary);
@@ -1741,11 +1792,10 @@
 }
 
 .dock {
-  grid-area: dock;
   min-width: 0;
-  padding: 17px 14px 14px;
-  border-left: 1px solid var(--color-border-subtle);
-  background: var(--color-surface-card);
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border-subtle);
+  background: transparent;
 }
 
 .todayPanel {
@@ -2077,19 +2127,18 @@
 }
 
 .openDockButton {
-  display: grid;
-  grid-area: dock;
-  align-content: start;
-  justify-items: center;
-  gap: 10px;
-  padding: 17px 0;
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
   border: 0;
-  border-left: 1px solid var(--color-border-subtle);
   color: var(--color-brand-cyan);
-  background: white;
+  background: var(--surface-subtle);
   font-size: 9px;
   cursor: pointer;
-  writing-mode: vertical-rl;
+  border-radius: 7px;
 }
 
 .openDockButton > span {
@@ -2606,12 +2655,8 @@
 
 @media (max-width: 1320px) {
   .workspaceGrid {
-    --secondary-width: 250px;
-    --dock-width: 315px;
-  }
-
-  .workspaceGrid:not(.railCollapsed) {
-    --rail-width: 164px;
+    --outline-width: 280px;
+    --notes-width: 335px;
   }
 
   .topbar {
@@ -2621,8 +2666,8 @@
 
 @media (max-width: 1080px) {
   .workspaceGrid {
-    --secondary-width: 225px;
-    --dock-width: 290px;
+    --outline-width: 245px;
+    --notes-width: 305px;
   }
 
   .topbar {
@@ -2652,49 +2697,34 @@
 @media (max-width: 820px) {
   .workspaceGrid {
     min-height: calc(100vh - 64px);
-    grid-template-columns: 58px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "rail canvas"
-      "rail dock";
+      "outline"
+      "canvas"
+      "notes";
   }
 
-  .workspaceGrid.todayActive,
-  .workspaceGrid.notesActive {
-    grid-template-areas:
-      "rail secondary"
-      "rail canvas"
-      "rail dock";
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  .workspaceGrid:not(.railCollapsed) {
-    --rail-width: 58px;
+  .playlistOutline {
+    min-height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .secondaryColumn {
-    display: none;
-  }
-
-  .workspaceGrid.todayActive .secondaryColumn,
-  .workspaceGrid.notesActive .secondaryColumn {
-    display: block;
     max-height: min(45vh, 390px);
-    overflow-y: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border-subtle);
-  }
-
-  .workspaceGrid.todayActive .rail,
-  .workspaceGrid.notesActive .rail {
-    grid-row: 1 / 4;
   }
 
   .rail {
-    min-height: calc(100vh - 64px);
+    min-height: auto;
+  }
+
+  .notesColumn {
+    min-height: auto;
+    border-top: 1px solid var(--border-subtle);
+    border-left: 0;
   }
 
   .dock {
-    border-top: 1px solid var(--color-border-subtle);
     border-left: 0;
   }
 
@@ -2713,7 +2743,6 @@
     align-content: center;
     justify-content: center;
     padding: 8px;
-    border-top: 1px solid var(--color-border-subtle);
     border-left: 0;
     writing-mode: horizontal-tb;
   }
@@ -2770,69 +2799,53 @@
   }
 
   .workspaceGrid,
-  .workspaceGrid:not(.railCollapsed) {
+  .workspaceGrid.railCollapsed {
     min-height: calc(100vh - 62px);
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "canvas"
-      "dock"
-      "rail";
   }
 
-  .workspaceGrid.todayActive,
-  .workspaceGrid.todayActive:not(.railCollapsed),
-  .workspaceGrid.notesActive,
-  .workspaceGrid.notesActive:not(.railCollapsed) {
-    grid-template-areas:
-      "secondary"
-      "canvas"
-      "dock"
-      "rail";
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-  }
-
-  .workspaceGrid.todayActive .secondaryColumn,
-  .workspaceGrid.notesActive .secondaryColumn {
-    max-height: none;
-    padding: 18px 15px;
-    border-bottom: 1px solid var(--color-border-subtle);
-  }
-
-  .workspaceGrid.todayActive .rail,
-  .workspaceGrid.notesActive .rail {
-    grid-row: auto;
-  }
-
-  .rail,
-  .workspaceGrid:not(.railCollapsed) .rail {
-    position: sticky;
-    z-index: 2;
-    bottom: 0;
-    min-height: 58px;
-    flex-direction: row;
-    padding: 6px 10px;
-    border-top: 1px solid var(--color-border-subtle);
-    border-right: 0;
+  .playlistOutline {
+    min-height: auto;
   }
 
   .railItems {
     display: flex;
-    justify-content: space-around;
+    flex: 1 1 100%;
+    justify-content: flex-start;
   }
 
-  .railItem,
-  .railToggle {
-    width: 42px;
-    min-height: 41px;
-    padding: 0;
+  .rail {
+    flex-wrap: wrap;
+    padding: 7px 10px;
   }
 
   .railItemActive::before {
     display: none;
   }
 
+  .railCollapsed .rail {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .railCollapsed .railItems {
+    flex: 1 1 auto;
+    flex-direction: row;
+  }
+
+  .railItem,
   .railToggle {
-    display: none;
+    min-height: 34px;
+    padding: 0 7px;
+  }
+
+  .railCollapsed .railItem,
+  .railCollapsed .railToggle {
+    width: auto;
+  }
+
+  .notesColumn {
+    padding: 14px;
   }
 
   .canvas {
@@ -2866,9 +2879,19 @@
     min-height: 225px;
   }
 
+  .quickCaptureCard {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+  }
+
+  .quickCaptureCard .smallAction {
+    align-self: flex-start;
+  }
+
   .dock {
     padding: 12px;
-    border-top: 1px solid var(--color-border-subtle);
   }
 
   .dockTopActions {

@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { parseTimestampInput } from "../../domain/notes/lesson-notes";
+import { extractTopicMarkers } from "../../domain/topics/topic-markers";
 import TopicMarkerLinks from "./topic-marker-links";
 import styles from "./workspace-shell.module.css";
 
@@ -48,16 +49,50 @@ type PlaylistNotesLoadResult = {
 };
 
 type Props = {
+  mode?: "lesson" | "playlist";
   playlistId: string | null;
   lessonId: string | null;
   lessonTitle: string | null;
   lessonPosition: number | null;
   lessonNoteCount: number;
+  lessonNotes?: Array<
+    Pick<
+      PlaylistNote,
+      "id" | "contentMd" | "timestampSeconds" | "createdAt" | "updatedAt"
+    >
+  >;
+  lessonNotesState?: "idle" | "loading" | "ready" | "error";
+  lessonNotesError?: string | null;
+  noteActionBusy?: boolean;
+  activeNoteId?: string | null;
   playerError: "embed_blocked" | "api_unavailable" | null;
   pauseAndCaptureTimestamp: () => number | null;
   onSeekNote: (note: PlaylistNote) => void;
+  onEditNote?: (noteId: string) => void;
+  onDeleteNote?: (noteId: string) => void;
+  onRetryLessonNotes?: () => void;
   onNoteCreated: (note: CreatedLessonNote) => void;
 };
+
+function PlaylistNoteOpenButton({
+  lessonTitle,
+  deepLinkUrl,
+}: {
+  lessonTitle: string;
+  deepLinkUrl: string;
+}) {
+  const router = useRouter();
+  return (
+    <button
+      className={styles.playlistNoteOpen}
+      type="button"
+      aria-label={`Abrir nota: ${lessonTitle}`}
+      onClick={() => router.push(deepLinkUrl)}
+    >
+      Abrir aula <span aria-hidden="true">↗</span>
+    </button>
+  );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -199,22 +234,32 @@ function buildNotesUrl(
 }
 
 export default function PlaylistNotesPanel({
+  mode = "playlist",
   playlistId,
   lessonId,
   lessonTitle,
   lessonPosition,
   lessonNoteCount,
+  lessonNotes = [],
+  lessonNotesState = "loading",
+  lessonNotesError = null,
+  noteActionBusy = false,
+  activeNoteId = null,
   playerError,
   pauseAndCaptureTimestamp,
   onSeekNote,
+  onEditNote,
+  onDeleteNote,
+  onRetryLessonNotes,
   onNoteCreated,
 }: Props) {
-  const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
   const quickNoteRef = useRef<HTMLTextAreaElement>(null);
+  const noteElements = useRef(new Map<string, HTMLLIElement>());
   const [scope, setScope] = useState<"lesson" | "playlist">("lesson");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [markerFilter, setMarkerFilter] = useState<"all" | "marked">("all");
   const [loadResult, setLoadResult] = useState<PlaylistNotesLoadResult | null>(
     null,
   );
@@ -226,26 +271,77 @@ export default function PlaylistNotesPanel({
   const [quickNoteBusy, setQuickNoteBusy] = useState(false);
   const [quickNoteError, setQuickNoteError] = useState<string | null>(null);
 
+  const isLessonMode = mode === "lesson";
   const currentLessonScopeAvailable = lessonId !== null;
   const effectiveScope =
-    scope === "lesson" && currentLessonScopeAvailable ? "lesson" : "playlist";
-  const requestUrl = playlistId
+    isLessonMode || (scope === "lesson" && currentLessonScopeAvailable)
+      ? "lesson"
+      : "playlist";
+  const requestUrl = !isLessonMode && playlistId
     ? buildNotesUrl(playlistId, lessonId, effectiveScope, debouncedSearch)
     : null;
   const requestKey =
     requestUrl === null ? null : `${requestUrl}|retry:${reloadKey}`;
   const currentLoadResult =
     loadResult?.requestKey === requestKey ? loadResult : null;
-  const visibleLoadState = !playlistId
-    ? "idle"
-    : currentLoadResult?.state ?? "loading";
-  const visibleNotes = currentLoadResult?.notes ?? [];
-  const totalCount = currentLoadResult?.totalCount ?? 0;
-  const loadError = currentLoadResult?.error ?? null;
+  const localLessonNotes: PlaylistNote[] = lessonNotes.map((note) => ({
+    ...note,
+    lessonId: lessonId ?? "",
+    lessonTitle: lessonTitle ?? "",
+    lessonPosition: lessonPosition ?? 0,
+    deepLinkUrl:
+      note.timestampSeconds !== null && note.timestampSeconds > 0
+        ? `/lessons/${encodeURIComponent(lessonId ?? "")}?t=${note.timestampSeconds}`
+        : `/lessons/${encodeURIComponent(lessonId ?? "")}`,
+  }));
+  const sourceNotes = isLessonMode
+    ? localLessonNotes
+    : currentLoadResult?.notes ?? [];
+  const searchedNotes = sourceNotes.filter((note) => {
+    if (!isLessonMode || !debouncedSearch) {
+      return true;
+    }
+    const query = debouncedSearch.toLowerCase();
+    return (
+      note.contentMd.toLowerCase().includes(query) ||
+      note.lessonTitle.toLowerCase().includes(query)
+    );
+  });
+  const visibleNotes =
+    markerFilter === "marked"
+      ? searchedNotes.filter(
+          (note) => extractTopicMarkers(note.contentMd).length > 0,
+        )
+      : searchedNotes;
+  const visibleLoadState = isLessonMode
+    ? lessonId === null
+      ? "idle"
+      : lessonNotesState
+    : !playlistId
+      ? "idle"
+      : currentLoadResult?.state ?? "loading";
+  const totalCount = isLessonMode
+    ? visibleNotes.length
+    : markerFilter === "marked"
+      ? visibleNotes.length
+      : currentLoadResult?.totalCount ?? 0;
+  const loadError = isLessonMode
+    ? lessonNotesError
+    : currentLoadResult?.error ?? null;
 
   useEffect(() => {
-    searchRef.current?.focus();
-  }, []);
+    if (mode === "playlist") {
+      searchRef.current?.focus();
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (activeNoteId) {
+      noteElements.current
+        .get(activeNoteId)
+        ?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }
+  }, [activeNoteId]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(
@@ -256,7 +352,7 @@ export default function PlaylistNotesPanel({
   }, [search]);
 
   useEffect(() => {
-    if (!playlistId || requestUrl === null || requestKey === null) {
+    if (isLessonMode || !playlistId || requestUrl === null || requestKey === null) {
       return;
     }
 
@@ -316,6 +412,7 @@ export default function PlaylistNotesPanel({
     lessonId,
     playlistId,
     reloadKey,
+    isLessonMode,
     requestKey,
     requestUrl,
   ]);
@@ -411,57 +508,63 @@ export default function PlaylistNotesPanel({
     }
   }
 
-  function activateNote(note: PlaylistNote) {
-    if (note.lessonId === lessonId) {
-      if (note.timestampSeconds !== null) {
-        onSeekNote(note);
-      }
-      return;
+  function seekCurrentLessonNote(note: PlaylistNote) {
+    if (note.lessonId === lessonId && note.timestampSeconds !== null) {
+      onSeekNote(note);
     }
-    router.push(note.deepLinkUrl);
   }
 
   return (
     <section
       className={styles.playlistNotesPanel}
-      aria-label="Painel de notas"
+      aria-label={isLessonMode ? "Minhas Notas da Aula" : "Painel de notas"}
       tabIndex={-1}
     >
       <div className={styles.playlistNotesHeader}>
         <div>
-          <span className={styles.cardEyebrow}>CADERNO DA TRILHA</span>
-          <h2>Notas</h2>
+          <span className={styles.cardEyebrow}>
+            {isLessonMode ? "AULA ATUAL" : "CADERNO DA TRILHA"}
+          </span>
+          <h2>{isLessonMode ? "Minhas Notas da Aula" : "Notas"}</h2>
         </div>
         <button
           className={styles.iconButton}
           type="button"
           aria-label="Atualizar notas"
-          onClick={() => setReloadKey((key) => key + 1)}
+          onClick={() => {
+            if (isLessonMode) {
+              onRetryLessonNotes?.();
+            } else {
+              setReloadKey((key) => key + 1);
+            }
+          }}
         >
           ↻
         </button>
       </div>
 
       <div className={styles.playlistNotesScope}>
-        <div className={styles.playlistNotesTabs} role="group" aria-label="Escopo das notas">
-          <button
-            type="button"
-            aria-pressed={effectiveScope === "lesson"}
-            disabled={!currentLessonScopeAvailable}
-            className={effectiveScope === "lesson" ? styles.playlistNotesTabActive : ""}
-            onClick={() => setScope("lesson")}
-          >
-            Aula atual
-          </button>
-          <button
-            type="button"
-            aria-pressed={effectiveScope === "playlist"}
-            className={effectiveScope === "playlist" ? styles.playlistNotesTabActive : ""}
-            onClick={() => setScope("playlist")}
-          >
-            Trilha
-          </button>
-        </div>
+        {!isLessonMode && (
+          <div className={styles.playlistNotesTabs} role="group" aria-label="Escopo das notas">
+            <button
+              type="button"
+              aria-pressed={effectiveScope === "lesson"}
+              disabled={!currentLessonScopeAvailable}
+              className={effectiveScope === "lesson" ? styles.playlistNotesTabActive : ""}
+              onClick={() => setScope("lesson")}
+            >
+              Aula atual
+            </button>
+            <button
+              type="button"
+              aria-pressed={effectiveScope === "playlist"}
+              className={effectiveScope === "playlist" ? styles.playlistNotesTabActive : ""}
+              onClick={() => setScope("playlist")}
+            >
+              Trilha
+            </button>
+          </div>
+        )}
         <span
           className={`${styles.playlistNotesLessonCount} ${styles.tabular}`}
           aria-label={`${lessonNoteCount} notas na aula atual`}
@@ -476,14 +579,33 @@ export default function PlaylistNotesPanel({
         <input
           ref={searchRef}
           type="search"
-          aria-label="Buscar notas"
-          placeholder="Buscar notas…"
+          aria-label="Pesquisar notas"
+          placeholder="Pesquisar notas…"
           value={search}
           onChange={(event) => setSearch(event.currentTarget.value)}
         />
       </label>
 
-      {lessonId && (
+      <div className={styles.playlistNotesTabs} role="group" aria-label="Filtrar notas">
+        <button
+          type="button"
+          aria-pressed={markerFilter === "all"}
+          className={markerFilter === "all" ? styles.playlistNotesTabActive : ""}
+          onClick={() => setMarkerFilter("all")}
+        >
+          Todas
+        </button>
+        <button
+          type="button"
+          aria-pressed={markerFilter === "marked"}
+          className={markerFilter === "marked" ? styles.playlistNotesTabActive : ""}
+          onClick={() => setMarkerFilter("marked")}
+        >
+          Marcadores (#/@)
+        </button>
+      </div>
+
+      {lessonId && !isLessonMode && (
         <div className={styles.playlistNotesQuickCapture}>
           {!(visibleLoadState === "ready" && visibleNotes.length === 0) && (
             <button
@@ -564,7 +686,13 @@ export default function PlaylistNotesPanel({
           <button
             className={styles.retryButton}
             type="button"
-            onClick={() => setReloadKey((key) => key + 1)}
+            onClick={() => {
+              if (isLessonMode) {
+                onRetryLessonNotes?.();
+              } else {
+                setReloadKey((key) => key + 1);
+              }
+            }}
           >
             Tentar novamente
           </button>
@@ -573,18 +701,20 @@ export default function PlaylistNotesPanel({
       {visibleLoadState === "ready" && visibleNotes.length === 0 && (
         <div className={styles.playlistNotesEmpty}>
           <strong>
-            {effectiveScope === "lesson"
+            {markerFilter === "marked"
+              ? "Nenhuma nota com marcadores encontrada."
+              : effectiveScope === "lesson"
               ? "Nenhuma nota nesta aula ainda."
               : debouncedSearch
-                ? "Nenhuma nota corresponde à busca."
+                ? "Nenhuma nota corresponde à pesquisa."
                 : "Esta trilha ainda não tem notas."}
           </strong>
           <p>
-            {effectiveScope === "lesson"
+            {isLessonMode || effectiveScope === "lesson"
               ? "Capture uma ideia no momento atual ou consulte as notas da trilha."
               : "As notas das aulas desta trilha aparecerão aqui."}
           </p>
-          {effectiveScope === "lesson" ? (
+          {!isLessonMode && effectiveScope === "lesson" ? (
             <button
               className={styles.textAction}
               type="button"
@@ -609,11 +739,25 @@ export default function PlaylistNotesPanel({
             {totalCount} {totalCount === 1 ? "nota" : "notas"}
             {effectiveScope === "lesson" ? " nesta aula" : " nesta trilha"}
           </p>
-          <ul className={styles.playlistNotesList} aria-label="Notas salvas">
+          <ul
+            className={styles.playlistNotesList}
+            aria-label={isLessonMode ? "Notas da aula" : "Notas salvas"}
+          >
             {visibleNotes.map((note) => {
               const isCurrentLesson = note.lessonId === lessonId;
               return (
-                <li className={styles.playlistNoteCard} key={note.id}>
+                <li
+                  className={`${styles.playlistNoteCard} ${activeNoteId === note.id ? styles.playlistNoteCardActive : ""}`}
+                  key={note.id}
+                  ref={(element) => {
+                    if (element) {
+                      noteElements.current.set(note.id, element);
+                    } else {
+                      noteElements.current.delete(note.id);
+                    }
+                  }}
+                  aria-current={activeNoteId === note.id ? "time" : undefined}
+                >
                   {effectiveScope === "playlist" && (
                     <span className={styles.playlistNoteLesson}>
                       {note.lessonTitle}
@@ -627,7 +771,7 @@ export default function PlaylistNotesPanel({
                         className={`${styles.noteTimestampBadge} ${styles.tabular}`}
                         type="button"
                         aria-label={`Ir para ${formatTimestamp(note.timestampSeconds)}`}
-                        onClick={() => activateNote(note)}
+                        onClick={() => seekCurrentLessonNote(note)}
                       >
                         [{formatTimestamp(note.timestampSeconds)}]
                       </button>
@@ -636,16 +780,33 @@ export default function PlaylistNotesPanel({
                         [{formatTimestamp(note.timestampSeconds)}]
                       </span>
                     )}
-                    {!isCurrentLesson && (
-                      <button
-                        className={styles.playlistNoteOpen}
-                        type="button"
-                        aria-label={`Abrir nota: ${note.lessonTitle}`}
-                        onClick={() => activateNote(note)}
-                      >
-                        Abrir aula <span aria-hidden="true">↗</span>
-                      </button>
-                    )}
+                    {isLessonMode && isCurrentLesson ? (
+                      <div className={styles.playlistNoteActions}>
+                        <button
+                          className={styles.noteTextAction}
+                          type="button"
+                          aria-label="Editar nota"
+                          disabled={noteActionBusy}
+                          onClick={() => onEditNote?.(note.id)}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          className={styles.noteTextAction}
+                          type="button"
+                          aria-label="Excluir nota"
+                          disabled={noteActionBusy}
+                          onClick={() => onDeleteNote?.(note.id)}
+                        >
+                          Excluir
+                        </button>
+                      </div>
+                    ) : !isCurrentLesson ? (
+                      <PlaylistNoteOpenButton
+                        lessonTitle={note.lessonTitle}
+                        deepLinkUrl={note.deepLinkUrl}
+                      />
+                    ) : null}
                   </div>
                   <p className={styles.playlistNotePreview}>
                     {previewMarkdown(note.contentMd)}
