@@ -29,10 +29,27 @@
 - `last_position_seconds` deve ser inteiro `>= 0`; se `duration_seconds` existir, truncar no teto da duração.
 - Cada sessão em `study_sessions` registra `lesson_id`, `started_at`, `ended_at` e `duration_seconds >= 0` (com validação server-side).
 
-### F2 — Caderno e Recursos
-- Notas salvas em Markdown por aula (`1:1` com `lessons`), com *autosave* via debounce e `updated_at`.
-- Timestamps no formato `[mm:ss]` ou `[hh:mm:ss]` são parseados no client como botões que buscam o segundo exato no player.
-- Recursos da aula guardam apenas `{ title, url, kind }` (`kind`: `pdf`, `link`, `repo`, `doc`) — zero upload de arquivo.
+### F2 — Caderno por Timestamp (Notas 1:N), Deep Link e Recursos
+- Cada aula pode ter **0 ou N notas** (`lesson_notes`), permitindo notas ancoradas no vídeo (`timestamp_seconds >= 0`) e notas gerais da aula (`timestamp_seconds: null`).
+- Ao iniciar uma nota com o player ativo, o sistema **pausa o vídeo** e captura o segundo atual (`Math.floor(getCurrentTime())`). Não há *autoplay* forçado ao salvar; o usuário retoma quando quiser.
+- **Deep link:** abrir `/lessons/[id]?t=185` (ou navegar de outra tela clicando numa nota) seleciona a aula e executa `seekTo(185)` assim que o player estiver pronto.
+- **Sincronia na revisão:** durante a reprodução, o painel de notas destaca/rola automaticamente a nota mais próxima do instante atual dentro da janela configurada (ex.: `0..5s` após o timestamp ou `±2s` no *seek*).
+- **Recursos da aula:** mantêm `{ title, url, kind }` (`pdf`, `link`, `repo`, `doc`), sem upload binário no MVP.
+
+#### Tabela `lesson_notes` (1:N — migration `0004`)
+- `id uuid primary key default gen_random_uuid()`
+- `lesson_id uuid not null references lessons(id) on delete cascade`
+- `timestamp_seconds integer null check (timestamp_seconds >= 0)`
+- `content_md text not null check (char_length(trim(content_md)) > 0)`
+- `created_at timestamptz not null default now()`
+- `updated_at timestamptz not null default now()`
+- Índice sugerido: `(lesson_id, timestamp_seconds nulls last, created_at asc)`.
+
+#### Rotas `server-only` de notas
+- `GET /api/lessons/[id]/notes` -> `{ items: LessonNoteDto[] }` (ordenadas por `timestamp_seconds` asc, `nulls last`, depois `created_at`).
+- `POST /api/lessons/[id]/notes` -> `{ contentMd, timestampSeconds?: number | null }` -> `201`.
+- `PATCH /api/notes/[noteId]` -> `{ contentMd?, timestampSeconds?: number | null }` -> `200`.
+- `DELETE /api/notes/[noteId]` -> `200` / `204`.
 
 ### F3 — Metas e Grade Semanal ("Hoje")
 - Uma **meta** (`study_goals`) agrupa o "para quê" (ex.: *Backend*, *Concurso*) e pode vincular uma ou mais playlists.

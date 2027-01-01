@@ -1,7 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  parseDeepLinkTimestamp,
+  parseTimestampInput,
+  sortLessonNotes,
+  type LessonTimestampNote,
+} from "../../domain/notes/lesson-notes";
+import { useYouTubePlayerSync } from "../use-youtube-player-sync";
 import {
   CitationChip,
   ResourceDock,
@@ -31,6 +43,20 @@ type PlaylistLesson = {
 
 type LessonPlaylist = Omit<WorkspacePlaylist, "lessonCount">;
 type LoadState = "idle" | "loading" | "ready" | "error";
+
+type WorkspaceLessonNote = LessonTimestampNote & {
+  lessonId: string;
+  contentMd: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type NoteEditorState = {
+  noteId: string | null;
+  contentMd: string;
+  timestampInput: string;
+  isGeneral: boolean;
+};
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -135,6 +161,44 @@ function parseLessons(value: unknown): {
   return { playlist, lessons };
 }
 
+function parseLessonNote(value: unknown): WorkspaceLessonNote {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.lessonId !== "string" ||
+    typeof value.contentMd !== "string" ||
+    (value.timestampSeconds !== null &&
+      !isNonNegativeInteger(value.timestampSeconds)) ||
+    typeof value.createdAt !== "string" ||
+    typeof value.updatedAt !== "string"
+  ) {
+    throw new Error("Invalid lesson note response");
+  }
+
+  return {
+    id: value.id,
+    lessonId: value.lessonId,
+    contentMd: value.contentMd,
+    timestampSeconds: value.timestampSeconds,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
+function parseLessonNotes(value: unknown): WorkspaceLessonNote[] {
+  if (!isRecord(value) || !Array.isArray(value.items)) {
+    throw new Error("Invalid lesson notes response");
+  }
+  return value.items.map(parseLessonNote);
+}
+
+function parseLessonNoteItem(value: unknown): WorkspaceLessonNote {
+  if (!isRecord(value) || !("item" in value)) {
+    throw new Error("Invalid lesson note response");
+  }
+  return parseLessonNote(value.item);
+}
+
 function formatDuration(durationSeconds: number): string {
   const hours = Math.floor(durationSeconds / 3600);
   const minutes = Math.floor((durationSeconds % 3600) / 60);
@@ -168,6 +232,24 @@ function getLessonsErrorMessage(error: unknown): string {
   return "Não foi possível carregar as aulas desta playlist. Tente novamente.";
 }
 
+function getNotesErrorMessage(): string {
+  return "Não foi possível carregar as notas desta aula.";
+}
+
+function getNoteActionErrorMessage(error: unknown): string {
+  if (error instanceof HttpStatusError && error.status === 404) {
+    return "Esta nota não foi encontrada. Atualize a lista e tente novamente.";
+  }
+  if (error instanceof HttpStatusError && error.status === 400) {
+    return "Revise o conteúdo e o timestamp da nota.";
+  }
+  return "Não foi possível salvar a alteração. Tente novamente.";
+}
+
+function getNoteTimestampInput(timestampSeconds: number | null): string {
+  return timestampSeconds === null ? "" : formatDuration(timestampSeconds);
+}
+
 export default function WorkspaceShell() {
   const [railCollapsed, setRailCollapsed] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
@@ -177,18 +259,59 @@ export default function WorkspaceShell() {
   );
   const [lessons, setLessons] = useState<PlaylistLesson[]>([]);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const selectedLessonIdRef = useRef<string | null>(null);
   const [playlistsState, setPlaylistsState] = useState<LoadState>("loading");
   const [lessonsState, setLessonsState] = useState<LoadState>("idle");
   const [lessonsError, setLessonsError] = useState<string | null>(null);
+  const [notes, setNotes] = useState<WorkspaceLessonNote[]>([]);
+  const [notesLessonId, setNotesLessonId] = useState<string | null>(null);
+  const [notesState, setNotesState] = useState<LoadState>("idle");
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [noteActionError, setNoteActionError] = useState<string | null>(null);
+  const [noteEditor, setNoteEditor] = useState<NoteEditorState | null>(null);
+  const [noteActionBusy, setNoteActionBusy] = useState(false);
+  const [notesReloadKey, setNotesReloadKey] = useState(0);
+  const [clickedNoteId, setClickedNoteId] = useState<string | null>(null);
   const [playlistsReloadKey, setPlaylistsReloadKey] = useState(0);
   const [lessonsReloadKey, setLessonsReloadKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [initialSeekSeconds] = useState<number | null>(() =>
+    typeof window === "undefined"
+      ? null
+      : parseDeepLinkTimestamp(new URLSearchParams(window.location.search)),
+  );
+  const noteElements = useRef(new Map<string, HTMLLIElement>());
+  const notesRequestRevision = useRef(0);
 
   const selectedPlaylist =
     playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
   const selectedLesson =
     lessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
+  const visibleNotes =
+    notesLessonId === selectedLessonId ? notes : [];
+  const visibleNotesState: LoadState = !selectedLessonId
+    ? "idle"
+    : notesLessonId === selectedLessonId
+      ? notesState
+      : "loading";
+  const visibleNotesError =
+    notesLessonId === selectedLessonId ? notesError : null;
+  const {
+    containerRef: playerContainerRef,
+    isPlaying,
+    activeNoteId,
+    playerError,
+    pauseAndCaptureTimestamp,
+    seekTo,
+  } = useYouTubePlayerSync({
+    videoId: selectedLesson?.youtubeVideoId ?? null,
+    notes: visibleNotes,
+    durationSeconds: selectedLesson?.durationSeconds,
+    initialSeekSeconds,
+  });
+  const highlightedNoteId =
+    activeNoteId ?? (isPlaying ? null : clickedNoteId);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -243,6 +366,7 @@ export default function WorkspaceShell() {
 
     async function loadLessons() {
       setLessons([]);
+      selectedLessonIdRef.current = null;
       setSelectedLessonId(null);
       setLessonsState("loading");
       setLessonsError(null);
@@ -289,6 +413,207 @@ export default function WorkspaceShell() {
     };
   }, [selectedPlaylistId, lessonsReloadKey]);
 
+  useEffect(() => {
+    if (!selectedLessonId) {
+      return;
+    }
+
+    const lessonId = selectedLessonId;
+    const controller = new AbortController();
+    const requestRevision = ++notesRequestRevision.current;
+    let active = true;
+
+    async function loadNotes() {
+      setNotes([]);
+      setNotesState("loading");
+      setNotesError(null);
+      setNoteActionError(null);
+      setNoteEditor(null);
+
+      try {
+        const response = await fetch(
+          `/api/lessons/${encodeURIComponent(lessonId)}/notes`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new HttpStatusError(response.status);
+        }
+
+        const result = parseLessonNotes(await response.json());
+        if (
+          !active ||
+          requestRevision !== notesRequestRevision.current ||
+          result.some((note) => note.lessonId !== lessonId)
+        ) {
+          return;
+        }
+
+        setNotes(sortLessonNotes(result));
+        setNotesLessonId(lessonId);
+        setNotesState("ready");
+      } catch {
+        if (
+          active &&
+          !controller.signal.aborted &&
+          requestRevision === notesRequestRevision.current
+        ) {
+          setNotesError(getNotesErrorMessage());
+          setNotesLessonId(lessonId);
+          setNotesState("error");
+        }
+      }
+    }
+
+    void loadNotes();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedLessonId, notesReloadKey]);
+
+  useEffect(() => {
+    if (!highlightedNoteId) {
+      return;
+    }
+    noteElements.current
+      .get(highlightedNoteId)
+      ?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [highlightedNoteId]);
+
+  function beginNewNote() {
+    const timestamp =
+      playerError === null
+        ? pauseAndCaptureTimestamp()
+        : null;
+    setNoteActionError(null);
+    setNoteEditor({
+      noteId: null,
+      contentMd: "",
+      timestampInput:
+        timestamp === null ? "" : getNoteTimestampInput(timestamp),
+      isGeneral: false,
+    });
+  }
+
+  function beginEditNote(note: WorkspaceLessonNote) {
+    setNoteActionError(null);
+    setNoteEditor({
+      noteId: note.id,
+      contentMd: note.contentMd,
+      timestampInput: getNoteTimestampInput(note.timestampSeconds),
+      isGeneral: note.timestampSeconds === null,
+    });
+  }
+
+  async function saveNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!noteEditor || !selectedLessonId || noteActionBusy) {
+      return;
+    }
+
+    const timestampSeconds = noteEditor.isGeneral
+      ? null
+      : parseTimestampInput(noteEditor.timestampInput);
+    if (timestampSeconds === null && !noteEditor.isGeneral) {
+      setNoteActionError(
+        "Informe um timestamp válido ou marque a nota como geral.",
+      );
+      return;
+    }
+    if (noteEditor.contentMd.trim().length === 0) {
+      setNoteActionError("Escreva o conteúdo da nota antes de salvar.");
+      return;
+    }
+
+    setNoteActionBusy(true);
+    setNoteActionError(null);
+    try {
+      const noteId = noteEditor.noteId;
+      const isEditing = noteId !== null;
+      const response = await fetch(
+        isEditing
+          ? `/api/notes/${encodeURIComponent(noteId)}`
+          : `/api/lessons/${encodeURIComponent(selectedLessonId)}/notes`,
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contentMd: noteEditor.contentMd,
+            timestampSeconds,
+          }),
+        },
+      );
+      if (!response.ok) {
+        throw new HttpStatusError(response.status);
+      }
+
+      const item = parseLessonNoteItem(await response.json());
+      if (item.lessonId !== selectedLessonId) {
+        throw new Error("Invalid lesson note response");
+      }
+      if (selectedLessonIdRef.current !== selectedLessonId) {
+        return;
+      }
+      notesRequestRevision.current += 1;
+      setNotes((current) =>
+        sortLessonNotes([
+          ...current.filter((note) => note.id !== item.id),
+          item,
+        ]),
+      );
+      setNotesLessonId(selectedLessonId);
+      setNotesState("ready");
+      setNotesError(null);
+      setNoteEditor(null);
+    } catch (error) {
+      setNoteActionError(getNoteActionErrorMessage(error));
+    } finally {
+      setNoteActionBusy(false);
+    }
+  }
+
+  async function deleteNote(noteId: string) {
+    if (noteActionBusy) {
+      return;
+    }
+
+    setNoteActionBusy(true);
+    setNoteActionError(null);
+    try {
+      const response = await fetch(`/api/notes/${encodeURIComponent(noteId)}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new HttpStatusError(response.status);
+      }
+
+      if (selectedLessonIdRef.current !== selectedLessonId) {
+        return;
+      }
+      notesRequestRevision.current += 1;
+      setNotes((current) => current.filter((note) => note.id !== noteId));
+      setNotesLessonId(selectedLessonId);
+      setNotesState("ready");
+      setNotesError(null);
+      setClickedNoteId((current) => (current === noteId ? null : current));
+      if (noteEditor?.noteId === noteId) {
+        setNoteEditor(null);
+      }
+    } catch (error) {
+      setNoteActionError(getNoteActionErrorMessage(error));
+    } finally {
+      setNoteActionBusy(false);
+    }
+  }
+
+  function seekToNote(note: WorkspaceLessonNote) {
+    if (note.timestampSeconds === null) {
+      return;
+    }
+    setClickedNoteId(note.id);
+    seekTo(note.timestampSeconds);
+  }
+
   function showPlannedSpec(spec: string) {
     setNotice(`${spec} será disponibilizada em uma próxima etapa.`);
   }
@@ -300,7 +625,9 @@ export default function WorkspaceShell() {
     }
 
     setSelectedPlaylistId(playlist.id);
+    selectedLessonIdRef.current = null;
     setSelectedLessonId(null);
+    setNoteEditor(null);
   }
 
   function handlePlaylistImported(playlist: ImportedPlaylist) {
@@ -315,7 +642,9 @@ export default function WorkspaceShell() {
       ...current.filter((item) => item.id !== playlist.id),
     ]);
     setSelectedPlaylistId(playlist.id);
+    selectedLessonIdRef.current = null;
     setSelectedLessonId(null);
+    setNoteEditor(null);
     setImportDialogOpen(false);
     setNotice(
       `${playlist.title} foi importada com ${playlist.totalLessons} aulas.`,
@@ -340,7 +669,9 @@ export default function WorkspaceShell() {
     }
 
     setSelectedPlaylistId(playlistId);
+    selectedLessonIdRef.current = null;
     setSelectedLessonId(null);
+    setNoteEditor(null);
     setImportDialogOpen(false);
     setNotice("Playlist existente selecionada.");
     setPlaylistsReloadKey((key) => key + 1);
@@ -553,7 +884,13 @@ export default function WorkspaceShell() {
                       type="button"
                       aria-label={`${formatPosition(lesson.position)} ${lesson.title} ${formatDuration(lesson.durationSeconds)}`}
                       aria-pressed={selectedLessonId === lesson.id}
-                      onClick={() => setSelectedLessonId(lesson.id)}
+                      onClick={() => {
+                        selectedLessonIdRef.current = lesson.id;
+                        setSelectedLessonId(lesson.id);
+                        setClickedNoteId(null);
+                        setNoteEditor(null);
+                        setNoteActionError(null);
+                      }}
                     >
                       <span className={`${styles.lessonNumber} ${styles.tabular}`}>
                         {formatPosition(lesson.position)}
@@ -616,12 +953,9 @@ export default function WorkspaceShell() {
               {selectedLesson ? (
                 <>
                   <div className={styles.lessonVideoFrame}>
-                    <iframe
+                    <div
+                      ref={playerContainerRef}
                       title={`Player do YouTube: ${selectedLesson.title}`}
-                      src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(selectedLesson.youtubeVideoId)}`}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      allowFullScreen
-                      referrerPolicy="strict-origin-when-cross-origin"
                     />
                   </div>
                   <a
@@ -632,6 +966,14 @@ export default function WorkspaceShell() {
                   >
                     Abrir no YouTube
                   </a>
+                  {playerError && (
+                    <p className={styles.playerFallback} role="status">
+                      {playerError === "embed_blocked"
+                        ? "O YouTube bloqueou o player incorporado."
+                        : "Não foi possível carregar o player."}{" "}
+                      Use o link externo e informe timestamps manualmente.
+                    </p>
+                  )}
                 </>
               ) : lessonsState === "loading" ? (
                 <div className={styles.canvasLoadState} role="status">
@@ -655,47 +997,187 @@ export default function WorkspaceShell() {
                 <div>
                   <span className={styles.sectionIcon} aria-hidden="true">✎</span>
                   <h3>{selectedLesson ? "Notas desta aula" : "Anotações e timestamps"}</h3>
-                  <span className={`${styles.noteCount} ${styles.tabular}`}>0</span>
+                  <span className={`${styles.noteCount} ${styles.tabular}`}>
+                    {selectedLesson ? visibleNotes.length : 0}
+                  </span>
                 </div>
                 {selectedLesson && (
                   <button
                     className={styles.smallAction}
                     type="button"
-                    onClick={() => showPlannedSpec("02-lesson-notes")}
+                    onClick={beginNewNote}
                   >
-                    <span aria-hidden="true">＋</span> Nova nota
+                    <span aria-hidden="true">＋</span> Adicionar nota
                   </button>
                 )}
               </div>
 
-              <div className={styles.notesEmpty}>
-                <div className={styles.notesIllustration} aria-hidden="true">
-                  <span>✎</span>
-                  <i />
-                  <i />
-                  <i />
+              {noteEditor && selectedLesson && (
+                <form className={styles.noteEditor} onSubmit={saveNote}>
+                  <label className={styles.noteField}>
+                    <span>Conteúdo da nota</span>
+                    <textarea
+                      aria-label="Conteúdo da nota"
+                      value={noteEditor.contentMd}
+                      onChange={(event) =>
+                        setNoteEditor((current) =>
+                          current
+                            ? { ...current, contentMd: event.target.value }
+                            : current,
+                        )
+                      }
+                      rows={4}
+                    />
+                  </label>
+                  <label className={styles.noteTimestampField}>
+                    <span>Timestamp</span>
+                    <input
+                      aria-label="Timestamp da nota"
+                      type="text"
+                      inputMode="text"
+                      autoComplete="off"
+                      placeholder="[mm:ss] ou [hh:mm:ss]"
+                      value={noteEditor.timestampInput}
+                      disabled={noteEditor.isGeneral}
+                      onChange={(event) =>
+                        setNoteEditor((current) =>
+                          current
+                            ? { ...current, timestampInput: event.target.value }
+                            : current,
+                        )
+                      }
+                    />
+                  </label>
+                  <label className={styles.noteGeneralToggle}>
+                    <input
+                      type="checkbox"
+                      checked={noteEditor.isGeneral}
+                      onChange={(event) =>
+                        setNoteEditor((current) =>
+                          current
+                            ? {
+                                ...current,
+                                isGeneral: event.target.checked,
+                                timestampInput: event.target.checked
+                                  ? ""
+                                  : current.timestampInput,
+                              }
+                            : current,
+                        )
+                      }
+                    />
+                    Nota geral
+                  </label>
+                  <div className={styles.noteEditorActions}>
+                    <button
+                      className={styles.noteCancelButton}
+                      type="button"
+                      onClick={() => setNoteEditor(null)}
+                      disabled={noteActionBusy}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      className={styles.noteSaveButton}
+                      type="submit"
+                      disabled={noteActionBusy}
+                    >
+                      {noteActionBusy
+                        ? "Salvando…"
+                        : noteEditor.noteId
+                          ? "Salvar alterações"
+                          : "Salvar nota"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {noteActionError && (
+                <p className={styles.noteActionError} role="alert">
+                  {noteActionError}
+                </p>
+              )}
+
+              {selectedLesson && visibleNotesState === "loading" && (
+                <div className={styles.notesLoadState} role="status">
+                  Carregando notas da aula…
                 </div>
-                <div>
-                  {selectedLesson ? (
-                    <>
-                      <strong>Seu conhecimento começa com uma nota</strong>
-                      <p>Capture ideias, timestamps e conexões enquanto estuda.</p>
-                      <button
-                        className={styles.specCta}
-                        type="button"
-                        onClick={() => showPlannedSpec("02-lesson-notes")}
-                      >
-                        Planejado · 02-lesson-notes
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <strong>Notas e timestamps da aula</strong>
-                      <p>Selecione uma aula para preparar suas anotações de estudo.</p>
-                    </>
-                  )}
+              )}
+              {selectedLesson && visibleNotesState === "error" && (
+                <div className={styles.notesLoadError} role="alert">
+                  <span>{visibleNotesError}</span>
+                  <button
+                    className={styles.retryButton}
+                    type="button"
+                    onClick={() => setNotesReloadKey((key) => key + 1)}
+                  >
+                    Tentar novamente
+                  </button>
                 </div>
-              </div>
+              )}
+              {selectedLesson && visibleNotesState === "ready" && visibleNotes.length === 0 && (
+                <div className={styles.notesEmpty}>
+                  <strong>Nenhuma nota nesta aula ainda.</strong>
+                  <p>Adicione uma nota geral ou ancore uma ideia em um timestamp.</p>
+                </div>
+              )}
+              {selectedLesson && visibleNotesState === "ready" && visibleNotes.length > 0 && (
+                <ul className={styles.noteList} aria-label="Notas da aula">
+                  {visibleNotes.map((note) => (
+                    <li
+                      key={note.id}
+                      ref={(element) => {
+                        if (element) {
+                          noteElements.current.set(note.id, element);
+                        } else {
+                          noteElements.current.delete(note.id);
+                        }
+                      }}
+                      className={`${styles.noteItem} ${highlightedNoteId === note.id ? styles.noteItemActive : ""}`}
+                      aria-current={
+                        highlightedNoteId === note.id ? "time" : undefined
+                      }
+                    >
+                      <div className={styles.noteItemHeader}>
+                        {note.timestampSeconds === null ? (
+                          <span className={styles.noteGeneralBadge}>
+                            Nota geral
+                          </span>
+                        ) : (
+                          <button
+                            className={`${styles.noteTimestampBadge} ${styles.tabular}`}
+                            type="button"
+                            aria-label={`Ir para ${formatDuration(note.timestampSeconds)}`}
+                            onClick={() => seekToNote(note)}
+                          >
+                            [{formatDuration(note.timestampSeconds)}]
+                          </button>
+                        )}
+                        <div className={styles.noteItemActions}>
+                          <button
+                            className={styles.noteTextAction}
+                            type="button"
+                            aria-label="Editar nota"
+                            onClick={() => beginEditNote(note)}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            className={styles.noteTextAction}
+                            type="button"
+                            aria-label="Excluir nota"
+                            disabled={noteActionBusy}
+                            onClick={() => void deleteNote(note.id)}
+                          >
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+                      <p className={styles.noteContent}>{note.contentMd}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               <div className={styles.canvasFooter}>
                 <span><span className={styles.footerDot} /> Salvamento automático ativo</span>
