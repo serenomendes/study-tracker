@@ -89,6 +89,7 @@
 
 | Método / Rota | Entrada | Retorno `200/201` | Erros |
 | :--- | :--- | :--- | :--- |
+| `GET /api/lessons/[id]/progress` | — | `{ lessonId, status, lastPositionSeconds, completedAt }` | `400`, `404`, `500` |
 | `PATCH /api/lessons/[id]/progress` | `{ status?, lastPositionSeconds? }` | `{ lessonId, status, lastPositionSeconds, completedAt }` | `400`, `404`, `500` |
 | `POST /api/study-sessions` | `{ lessonId, durationSeconds, startedAt?, endedAt? }` | `{ id, lessonId, durationSeconds, startedAt }` | `400`, `404`, `500` |
 | `GET / PUT /api/lessons/[id]/note` | `{ contentMd }` | `{ lessonId, contentMd, updatedAt }` | `400`, `404`, `500` |

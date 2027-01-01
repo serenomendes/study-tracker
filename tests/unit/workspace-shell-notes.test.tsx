@@ -503,12 +503,14 @@ describe("workspace lesson notes", () => {
       render(<WorkspaceShell />);
       await selectLesson();
 
-      const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain(message);
-      expect(alert.textContent).not.toContain("SUPABASE_SECRET_KEY");
-      expect(
-        screen.getByRole("button", { name: "Tentar novamente" }),
-      ).toBeTruthy();
+      const noteError = await screen.findByText(message);
+      const alert = noteError.closest('[role="alert"]');
+      expect(alert).not.toBeNull();
+      expect(alert?.textContent).toContain(message);
+      expect(alert?.textContent).not.toContain("SUPABASE_SECRET_KEY");
+      expect(alert?.querySelector("button")?.textContent).toBe(
+        "Tentar novamente",
+      );
     },
   );
 

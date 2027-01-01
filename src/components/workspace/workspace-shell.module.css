@@ -494,6 +494,11 @@
   font-size: 9px;
 }
 
+.lessonInfo .lessonProgressStatus {
+  color: var(--color-text-secondary);
+  font-weight: 650;
+}
+
 .nowPlaying {
   width: 6px;
   height: 6px;
@@ -643,6 +648,50 @@
   margin: 7px 0 0;
   color: #708194;
   font-size: 11px;
+}
+
+.progressPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 14px;
+}
+
+.progressSelectLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.progressSelectLabel select {
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  background: var(--color-surface-card);
+  font: inherit;
+}
+
+.progressMessage,
+.resumeNotice {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.progressError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--color-status-error-text);
+  font-size: 10px;
 }
 
 .sourceBadge {
