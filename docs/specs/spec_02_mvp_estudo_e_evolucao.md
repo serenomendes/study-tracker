@@ -52,6 +52,7 @@
 - `PATCH /api/notes/[noteId]` -> `{ contentMd?, timestampSeconds?: number | null }` -> `200`.
 - `DELETE /api/notes/[noteId]` -> `200` / `204`.
 - Query inválida retorna `400`; playlist ou aula fora do escopo retorna `404`; erros internos retornam `500` mascarado.
+- Ao criar ou editar uma nota, marcadores `#topico` e `@referencia` são extraídos do Markdown e sincronizados com `topics`/`note_topics`; URLs, e-mails e código inline ou fenced são ignorados. A sincronização substitui os vínculos anteriores da nota de forma idempotente; apagar a nota remove os vínculos via `ON DELETE CASCADE`.
 
 ### F3 — Metas e Grade Semanal ("Hoje")
 - Uma **meta** (`study_goals`) agrupa o "para quê" (ex.: *Backend*, *Concurso*) e pode vincular uma ou mais playlists.

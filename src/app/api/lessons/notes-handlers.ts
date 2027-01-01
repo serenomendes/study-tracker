@@ -1,6 +1,10 @@
 import "server-only";
 
 import { sortLessonNotes } from "../../../domain/notes/lesson-notes";
+import {
+  extractTopicMarkers,
+  type TopicMarker,
+} from "../../../domain/topics/topic-markers";
 import type {
   LessonNoteDto,
   LessonNoteInput,
@@ -14,6 +18,7 @@ type LessonNotesRepository = {
     id: string,
     input: Partial<LessonNoteInput>,
   ): Promise<LessonNoteDto | null>;
+  syncTopicMarkers(noteId: string, markers: TopicMarker[]): Promise<void>;
   delete(id: string): Promise<boolean>;
 };
 
@@ -81,6 +86,18 @@ async function readJson(request: Request): Promise<unknown | null> {
   }
 }
 
+function uniqueTopicMarkers(contentMd: string): TopicMarker[] {
+  const seen = new Set<string>();
+  return extractTopicMarkers(contentMd).filter((marker) => {
+    const key = `${marker.kind}:${marker.slug}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
 export function createLessonNotesHandlers(
   getRepository: () => LessonNotesRepository,
 ) {
@@ -129,6 +146,10 @@ export function createLessonNotesHandlers(
           contentMd: input.contentMd,
           timestampSeconds: input.timestampSeconds ?? null,
         });
+        await repository.syncTopicMarkers(
+          item.id,
+          uniqueTopicMarkers(item.contentMd),
+        );
         return Response.json({ item }, { status: 201 });
       } catch (error) {
         return internalError("create", error);
@@ -146,10 +167,15 @@ export function createLessonNotesHandlers(
       }
 
       try {
-        const item = await getRepository().update(noteId, input);
+        const repository = getRepository();
+        const item = await repository.update(noteId, input);
         if (!item) {
           return Response.json({ code: "NOTE_NOT_FOUND" }, { status: 404 });
         }
+        await repository.syncTopicMarkers(
+          item.id,
+          uniqueTopicMarkers(item.contentMd),
+        );
         return Response.json({ item });
       } catch (error) {
         return internalError("update", error);
