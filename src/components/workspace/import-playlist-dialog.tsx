@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { parseYouTubePlaylistId } from "../../domain/playlists/parse-youtube-playlist-id";
 import {
   ConflictBanner,
 } from "./workspace-components";
@@ -34,24 +35,9 @@ function isImportedPlaylist(value: unknown): value is ImportedPlaylist {
 }
 
 function isValidYouTubePlaylistInput(input: string): boolean {
-  const value = input.trim();
-  if (/^[A-Za-z0-9]+$/.test(value)) {
-    return true;
-  }
-
   try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase();
-    const validHost =
-      host === "youtube.com" || host.endsWith(".youtube.com");
-    const listId = url.searchParams.get("list");
-
-    return (
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      validHost &&
-      !!listId &&
-      /^[A-Za-z0-9]+$/.test(listId)
-    );
+    parseYouTubePlaylistId(input);
+    return true;
   } catch {
     return false;
   }
