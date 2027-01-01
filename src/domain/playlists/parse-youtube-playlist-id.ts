@@ -1,4 +1,4 @@
-const PLAYLIST_ID_PATTERN = /^[A-Za-z0-9]+$/;
+const PLAYLIST_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 export function parseYouTubePlaylistId(input: string): string {
   const value = input.trim();
