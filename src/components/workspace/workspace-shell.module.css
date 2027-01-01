@@ -44,20 +44,29 @@
   min-width: 0;
   flex: 1 1 auto;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow: visible;
+}
+
+.topbarNavItems {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
   gap: 3px;
   overflow-x: auto;
   scrollbar-width: none;
   white-space: nowrap;
 }
 
-.topbarNavigation::-webkit-scrollbar {
+.topbarNavItems::-webkit-scrollbar {
   display: none;
 }
 
 .topbarNavLink,
 .topbarNavAction,
-.topbarNavDisabled,
-.exportButton {
+.topbarNavDisabled {
   display: inline-flex;
   min-height: 34px;
   align-items: center;
@@ -90,20 +99,8 @@
   opacity: 0.78;
 }
 
-.exportButton {
-  border: 1px solid var(--border-subtle);
-  color: var(--color-text-secondary);
-  background: var(--surface-subtle);
-  cursor: not-allowed;
-}
-
-.exportButton:disabled {
-  opacity: 0.8;
-}
-
 .topbarNavLink:focus-visible,
 .topbarNavAction:focus-visible,
-.exportButton:focus-visible,
 .brand:focus-visible {
   outline: 2px solid var(--brand-accent);
   outline-offset: 2px;
@@ -2743,7 +2740,11 @@
   }
 
   .topbarNavigation {
-    gap: 2px;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .topbarNavItems {
     flex-wrap: wrap;
     overflow: visible;
     white-space: normal;
@@ -2751,8 +2752,7 @@
 
   .topbarNavLink,
   .topbarNavAction,
-  .topbarNavDisabled,
-  .exportButton {
+  .topbarNavDisabled {
     min-height: 32px;
     padding-right: 7px;
     padding-left: 7px;
