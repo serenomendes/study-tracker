@@ -67,6 +67,37 @@ const importedLessons = {
 };
 
 describe("workspace playlist import", () => {
+  it("submits a direct playlist ID containing a hyphen", async () => {
+    const playlistId = "PL-cWjvjoSJcfJlqkslFShpGb5aoh6ZnCq";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/playlists/import") {
+        return Response.json({ code: "VALIDATION_ERROR" }, { status: 400 });
+      }
+
+      return Response.json({ playlists: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WorkspaceShell />);
+    await screen.findByText("Nenhuma playlist no workspace");
+    fireEvent.click(screen.getByRole("button", { name: "Importar playlist" }));
+    enterPlaylistUrl(playlistId);
+
+    submitImport();
+
+    expect(
+      await screen.findByText(
+        "Confira o link ou ID da playlist e tente novamente.",
+      ),
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/playlists/import",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ urlOrId: playlistId }),
+      }),
+    );
+  });
+
   it("posts the input and loads the imported playlist lessons", async () => {
     let playlistReads = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
