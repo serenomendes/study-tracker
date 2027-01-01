@@ -11,12 +11,14 @@ import {
   type FormEvent,
 } from "react";
 import type { LessonProgressStatus } from "../../domain/lessons/lesson-progress";
+import { normalizeTopicSlug } from "../../domain/topics/topic-markers";
 import {
   parseDeepLinkTimestamp,
   parseTimestampInput,
   sortLessonNotes,
   type LessonTimestampNote,
 } from "../../domain/notes/lesson-notes";
+import type { SummaryMindMapInput } from "../../domain/exports/summary-mindmap";
 import type {
   TodayQueueItem,
   WeeklyGoalProgress,
@@ -30,6 +32,7 @@ import {
 } from "./workspace-components";
 import PlaylistNotesPanel from "./playlist-notes-panel";
 import TopicMarkerLinks from "./topic-marker-links";
+import SummaryExportMenu from "./summary-export-menu";
 import ImportPlaylistDialog, {
   type ImportedPlaylist,
 } from "./import-playlist-dialog";
@@ -561,6 +564,36 @@ export default function WorkspaceShell({
       : "loading";
   const visibleNotesError =
     notesLessonId === selectedLessonId ? notesError : null;
+  const workspaceExportInput: SummaryMindMapInput | null =
+    selectedPlaylist &&
+    lessonsState === "ready" &&
+    (!selectedLessonId || visibleNotesState === "ready")
+      ? {
+          context: {
+            kind: "playlist",
+            title: selectedPlaylist.title,
+            slug: normalizeTopicSlug(selectedPlaylist.title) || "workspace",
+            referenceRoute: "/",
+          },
+          lessons: lessons.map((lesson) => ({
+            title: lesson.title,
+            position: lesson.position,
+            notes:
+              lesson.id === selectedLessonId
+                ? visibleNotes.map((note) => ({
+                    contentMarkdown: note.contentMd,
+                    timestampSeconds: note.timestampSeconds,
+                    deepLinkUrl:
+                      note.timestampSeconds === null
+                        ? `/lessons/${encodeURIComponent(lesson.id)}`
+                        : `/lessons/${encodeURIComponent(lesson.id)}?t=${note.timestampSeconds}`,
+                  }))
+                : [],
+          })),
+          relatedTopics: [],
+          resources: [],
+        }
+      : null;
   const {
     containerRef: playerContainerRef,
     isReady,
@@ -1554,40 +1587,34 @@ export default function WorkspaceShell({
         </Link>
 
         <nav className={styles.topbarNavigation} aria-label="Navegação do workspace">
-          <Link className={styles.topbarNavLink} href="/">
-            Workspace
-          </Link>
-          <button
-            className={styles.topbarNavAction}
-            type="button"
-            onClick={openTodayView}
-          >
-            Fila Hoje
-          </button>
-          <span
-            className={styles.topbarNavDisabled}
-            role="link"
-            aria-disabled="true"
-            title="Acesse o Hub de Tópicos pelos marcadores #/@ nas notas."
-          >
-            Hub de Tópicos
-          </span>
-          <button
-            className={styles.topbarNavAction}
-            type="button"
-            onClick={openTodayView}
-          >
-            Metas Semanais
-          </button>
-          <button
-            className={styles.exportButton}
-            type="button"
-            disabled
-            aria-disabled="true"
-            title="Disponível na etapa F5 (exportação determinística)"
-          >
-            Exportar Resumo &amp; Mapa Mental
-          </button>
+          <div className={styles.topbarNavItems}>
+            <Link className={styles.topbarNavLink} href="/">
+              Workspace
+            </Link>
+            <button
+              className={styles.topbarNavAction}
+              type="button"
+              onClick={openTodayView}
+            >
+              Fila Hoje
+            </button>
+            <span
+              className={styles.topbarNavDisabled}
+              role="link"
+              aria-disabled="true"
+              title="Acesse o Hub de Tópicos pelos marcadores #/@ nas notas."
+            >
+              Hub de Tópicos
+            </span>
+            <button
+              className={styles.topbarNavAction}
+              type="button"
+              onClick={openTodayView}
+            >
+              Metas Semanais
+            </button>
+          </div>
+          <SummaryExportMenu input={workspaceExportInput} />
         </nav>
 
         <label className={styles.globalSearch}>

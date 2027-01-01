@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { SummaryMindMapInput } from "../../domain/exports/summary-mindmap";
 import type {
   TopicHubDto,
   TopicMarkerKind,
 } from "../../domain/topics/topic-markers";
 import TopicResourcesPanel from "./topic-resources-panel";
+import SummaryExportMenu from "./summary-export-menu";
 import styles from "./topic-hub.module.css";
 
 export type TopicHubInitialResult =
@@ -56,12 +58,64 @@ function statusFromResponse(response: Response): TopicHubInitialResult | null {
   return response.ok ? null : { kind: "error" };
 }
 
+function buildTopicExportInput(
+  data: TopicHubDto,
+  resources: TopicHubDto["resources"],
+  slug: string,
+): SummaryMindMapInput {
+  const groupedLessons = new Map<
+    string,
+    SummaryMindMapInput["lessons"][number]
+  >();
+
+  for (const note of data.notes) {
+    let lesson = groupedLessons.get(note.lessonId);
+    if (!lesson) {
+      lesson = { title: note.lessonTitle, position: 0, notes: [] };
+      groupedLessons.set(note.lessonId, lesson);
+    }
+    lesson.notes.push({
+      contentMarkdown: note.contentMarkdown,
+      timestampSeconds: note.timestampSeconds,
+      deepLinkUrl: note.deepLinkUrl,
+    });
+  }
+
+  const lessons = [...groupedLessons.values()]
+    .sort((left, right) =>
+      left.title < right.title ? -1 : left.title > right.title ? 1 : 0,
+    )
+    .map((lesson, position) => ({ ...lesson, position }));
+
+  return {
+    context: {
+      kind: "topic",
+      title: data.topic.label,
+      slug,
+      referenceRoute: `/topics/${encodeURIComponent(data.topic.slug)}`,
+    },
+    lessons,
+    relatedTopics: data.relatedTopics.map(({ slug: relatedSlug, label }) => ({
+      slug: relatedSlug,
+      label,
+    })),
+    resources,
+  };
+}
+
 export default function TopicHubClient({ slug, initialResult }: Props) {
   const [result, setResult] = useState(initialResult);
   const [resources, setResources] = useState(
     initialResult.kind === "ready" ? initialResult.data.resources : [],
   );
   const [retrying, setRetrying] = useState(false);
+  const exportInput = useMemo(
+    () =>
+      result.kind === "ready"
+        ? buildTopicExportInput(result.data, resources, slug)
+        : null,
+    [result, resources, slug],
+  );
 
   async function retryLoad() {
     if (!slug || retrying) {
@@ -154,6 +208,7 @@ export default function TopicHubClient({ slug, initialResult }: Props) {
               {markerLabel(topic.markerType)}
             </span>
           )}
+          <SummaryExportMenu input={exportInput} />
         </div>
         <div className={styles.counts} aria-label="Contagens do tópico">
           <span>{notes.length} {notes.length === 1 ? "nota" : "notas"}</span>
