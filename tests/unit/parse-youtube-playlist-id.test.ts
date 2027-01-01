@@ -20,6 +20,12 @@ describe("parseYouTubePlaylistId", () => {
     expect(parseYouTubePlaylistId("PL123")).toBe("PL123");
   });
 
+  it("accepts a playlist ID containing YouTube's hyphen character", () => {
+    const playlistId = "PL-cWjvjoSJcfJlqkslFShpGb5aoh6ZnCq";
+
+    expect(parseYouTubePlaylistId(playlistId)).toBe(playlistId);
+  });
+
   it.each([
     ["empty input", ""],
     ["whitespace input", "   "],

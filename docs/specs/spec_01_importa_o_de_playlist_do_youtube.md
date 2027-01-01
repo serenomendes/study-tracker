@@ -28,7 +28,7 @@ Permitir que a pessoa usuária importe uma playlist pública do YouTube para o *
 
 ## 3. Regras de Negócio
 
-1. **RN-01 (Extração e validação):** Aceitar apenas URLs válidas do YouTube contendo o parâmetro `list=` (ou o próprio ID alfanumérico). Entradas vazias ou de outros domínios devem ser rejeitadas antes de chamar a API externa.
+1. **RN-01 (Extração e validação):** Aceitar apenas URLs válidas do YouTube contendo o parâmetro `list=` (ou o próprio ID da playlist, composto por caracteres alfanuméricos, `_` e `-`). Entradas vazias ou de outros domínios devem ser rejeitadas antes de chamar a API externa.
 2. **RN-02 (Duplicidade):** Não permitir duplicar a mesma playlist (`youtube_playlist_id` único). Caso a playlist já exista, retornar erro semântico de conflito (`409 / ALREADY_EXISTS`) com o ID da playlist existente para redirecionamento. Uma violação de unique constraint do Postgres (`23505`) decorrente de corrida deve ser mapeada para o mesmo conflito. Não fazer upsert nem sobrescrever registros existentes.
 3. **RN-03 (Ordem das aulas):** Cada vídeo salvo em `lessons` deve preservar a posição original (`position`) retornada pela API do YouTube.
 4. **RN-04 (Vídeos indisponíveis):** Vídeos marcados como `"Private video"` ou `"Deleted video"` na playlist devem ser ignorados sem quebrar a importação. As aulas restantes mantêm a posição original retornada pelo YouTube, inclusive com lacunas; não reindexar.
