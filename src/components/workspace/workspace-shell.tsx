@@ -418,6 +418,22 @@ function getProgressStatusLabel(status: LessonProgressStatus): string {
   }
 }
 
+function getLessonProgressPercent(
+  lesson: PlaylistLesson,
+  progress: LessonProgressDto | undefined,
+): number {
+  if (progress?.status === "completed") {
+    return 100;
+  }
+  if (!progress || lesson.durationSeconds <= 0) {
+    return 0;
+  }
+  return Math.min(
+    100,
+    Math.round((progress.lastPositionSeconds / lesson.durationSeconds) * 100),
+  );
+}
+
 function getQueueReasonLabel(reason: TodayQueueItem["reason"]): string {
   switch (reason) {
     case "resume":
@@ -446,7 +462,7 @@ function getNoteTimestampInput(timestampSeconds: number | null): string {
 export default function WorkspaceShell({
   initialLessonId = null,
 }: WorkspaceShellProps) {
-  const [railCollapsed, setRailCollapsed] = useState(true);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   const [activeView, setActiveView] = useState<
     "playlists" | "today" | "notes"
@@ -517,7 +533,6 @@ export default function WorkspaceShell({
   >(initialLessonId);
   const playbackSessionRef = useRef<ActivePlaybackSession | null>(null);
   const currentTimeRef = useRef(0);
-  const noteElements = useRef(new Map<string, HTMLLIElement>());
   const notesRequestRevision = useRef(0);
   const queueSeekHandledRef = useRef<QueueSeekTarget | null>(null);
   const pendingTodayItemRef = useRef<TodayQueueItem | null>(null);
@@ -1165,15 +1180,6 @@ export default function WorkspaceShell({
     };
   }, [isPlaying, selectedLessonId]);
 
-  useEffect(() => {
-    if (!highlightedNoteId) {
-      return;
-    }
-    noteElements.current
-      .get(highlightedNoteId)
-      ?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-  }, [highlightedNoteId]);
-
   async function updateLessonStatus(status: LessonProgressStatus) {
     if (!selectedLessonId || progressActionBusy) {
       return;
@@ -1665,60 +1671,55 @@ export default function WorkspaceShell({
         />
       )}
 
-      <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${dockOpen ? "" : styles.dockCollapsed} ${activeView === "today" ? styles.todayActive : ""} ${activeView === "notes" ? styles.notesActive : ""}`}>
-        <nav className={styles.rail} aria-label="Navegação principal">
-          <div className={styles.railItems}>
-            {railItems.map((item) => {
-              const isActive =
-                (item.id === "today" && activeView === "today") ||
-                (item.id === "playlists" && activeView === "playlists") ||
-                (item.id === "notes" && activeView === "notes");
-              return (
-                <button
-                  key={item.id}
-                  className={`${styles.railItem} ${isActive ? styles.railItemActive : ""}`}
-                  type="button"
-                  aria-label={item.label}
-                  aria-current={isActive ? "page" : undefined}
-                  title={railCollapsed ? item.label : undefined}
-                  onClick={() => {
-                    if (item.id === "today") {
-                      openTodayView();
-                    } else if (item.id === "playlists") {
-                      setActiveView("playlists");
-                    } else if (item.id === "notes") {
-                      setActiveView("notes");
-                    }
-                  }}
-                >
-                  <span className={styles.railIcon} aria-hidden="true">{item.icon}</span>
-                  {!railCollapsed && <span>{item.label}</span>}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            className={styles.railToggle}
-            type="button"
-            aria-label={railCollapsed ? "Expandir navegação" : "Recolher navegação"}
-            aria-expanded={!railCollapsed}
-            onClick={() => setRailCollapsed((collapsed) => !collapsed)}
-          >
-            <span aria-hidden="true">{railCollapsed ? "»" : "«"}</span>
-            {!railCollapsed && <span>Recolher</span>}
-          </button>
-        </nav>
-
+      <div className={`${styles.workspaceGrid} ${railCollapsed ? styles.railCollapsed : ""} ${activeView === "today" ? styles.todayActive : ""} ${activeView === "notes" ? styles.notesActive : ""}`}>
         <aside
-          className={styles.secondaryColumn}
-          aria-label={
-            activeView === "today"
-              ? "Fila Hoje e meta"
-              : activeView === "notes"
-                ? "Notas da trilha"
-                : "Playlist e aulas"
-          }
+          className={styles.playlistOutline}
+          aria-label="Playlist outline"
         >
+          <nav className={styles.rail} aria-label="Navegação principal">
+            <div className={styles.railItems}>
+              {railItems.map((item) => {
+                const isActive =
+                  (item.id === "today" && activeView === "today") ||
+                  (item.id === "playlists" && activeView === "playlists") ||
+                  (item.id === "notes" && activeView === "notes");
+                return (
+                  <button
+                    key={item.id}
+                    className={`${styles.railItem} ${isActive ? styles.railItemActive : ""}`}
+                    type="button"
+                    aria-label={item.label}
+                    aria-current={isActive ? "page" : undefined}
+                    title={railCollapsed ? item.label : undefined}
+                    onClick={() => {
+                      if (item.id === "today") {
+                        openTodayView();
+                      } else if (item.id === "playlists") {
+                        setActiveView("playlists");
+                      } else if (item.id === "notes") {
+                        setActiveView("notes");
+                      }
+                    }}
+                  >
+                    <span className={styles.railIcon} aria-hidden="true">{item.icon}</span>
+                    {!railCollapsed && <span>{item.label}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              className={styles.railToggle}
+              type="button"
+              aria-label={railCollapsed ? "Expandir playlist outline" : "Recolher playlist outline"}
+              aria-expanded={!railCollapsed}
+              onClick={() => setRailCollapsed((collapsed) => !collapsed)}
+            >
+              <span aria-hidden="true">{railCollapsed ? "»" : "«"}</span>
+              {!railCollapsed && <span>Recolher playlist outline</span>}
+            </button>
+          </nav>
+
+          <div className={styles.secondaryColumn}>
           {activeView === "today" ? (
             <div className={styles.todayPanel}>
               <div className={styles.secondaryHeader}>
@@ -1936,32 +1937,6 @@ export default function WorkspaceShell({
                 )}
               </section>
             </div>
-          ) : activeView === "notes" ? (
-            <PlaylistNotesPanel
-              playlistId={selectedPlaylistId}
-              lessonId={selectedLesson?.id ?? null}
-              lessonTitle={selectedLesson?.title ?? null}
-              lessonPosition={selectedLesson?.position ?? null}
-              lessonNoteCount={visibleNotes.length}
-              playerError={playerError}
-              pauseAndCaptureTimestamp={pauseAndCaptureTimestamp}
-              onSeekNote={seekToNote}
-              onNoteCreated={(item) => {
-                if (selectedLessonIdRef.current !== item.lessonId) {
-                  return;
-                }
-                notesRequestRevision.current += 1;
-                setNotes((current) =>
-                  sortLessonNotes([
-                    ...current.filter((note) => note.id !== item.id),
-                    item,
-                  ]),
-                );
-                setNotesLessonId(item.lessonId);
-                setNotesState("ready");
-                setNotesError(null);
-              }}
-            />
           ) : (
             <>
           <div className={styles.secondaryHeader}>
@@ -2076,13 +2051,18 @@ export default function WorkspaceShell({
                 <div className={styles.lessonList}>
                   {lessons.map((lesson) => {
                     const lessonProgress = progressByLessonId[lesson.id];
+                    const progressPercent = getLessonProgressPercent(
+                      lesson,
+                      lessonProgress,
+                    );
                     return (
                       <button
                         key={lesson.id}
                         className={`${styles.lessonItem} ${selectedLessonId === lesson.id ? styles.lessonItemActive : ""}`}
                         type="button"
-                        aria-label={`${formatPosition(lesson.position)} ${lesson.title} ${formatDuration(lesson.durationSeconds)}`}
+                        aria-label={`${formatPosition(lesson.position)} ${lesson.title} ${formatDuration(lesson.durationSeconds)} ${progressPercent}%`}
                         aria-pressed={selectedLessonId === lesson.id}
+                        aria-current={selectedLessonId === lesson.id ? "step" : undefined}
                         onClick={() => {
                           selectedLessonIdRef.current = lesson.id;
                           if (
@@ -2110,6 +2090,9 @@ export default function WorkspaceShell({
                               {getProgressStatusLabel(lessonProgress.status)}
                             </small>
                           )}
+                          <small className={styles.lessonProgressPercent}>
+                            {progressPercent}%
+                          </small>
                         </span>
                         {selectedLessonId === lesson.id && (
                           <span className={styles.nowPlaying} aria-label="Aula selecionada" />
@@ -2123,6 +2106,7 @@ export default function WorkspaceShell({
           )}
             </>
           )}
+          </div>
         </aside>
 
         <section className={styles.canvas} aria-label="Área de estudo">
@@ -2240,6 +2224,13 @@ export default function WorkspaceShell({
                       ? `${selectedPlaylist.channelTitle?.trim() || "Canal não informado"} · ${formatDuration(selectedLesson.durationSeconds)}`
                       : `${selectedPlaylist.lessonCount ?? "—"} aulas na playlist selecionada`}
                   </p>
+                  {selectedLesson && visibleNotes.length > 0 && (
+                    <TopicMarkerLinks
+                      contentMarkdown={visibleNotes
+                        .map((note) => note.contentMd)
+                        .join("\n")}
+                    />
+                  )}
                 </div>
                 {lessonsState !== "error" && (
                   <SourceBadge
@@ -2370,12 +2361,20 @@ export default function WorkspaceShell({
                 </div>
               )}
 
-              <div className={styles.canvasSectionHeader}>
+              <section
+                className={styles.quickCaptureCard}
+                aria-label="Captura rápida de nota"
+              >
                 <div>
-                  <span className={styles.sectionIcon} aria-hidden="true">✎</span>
+                  <span className={styles.cardEyebrow}>CAPTURA RÁPIDA</span>
                   <h3>{selectedLesson ? "Notas desta aula" : "Anotações e timestamps"}</h3>
-                  <span className={`${styles.noteCount} ${styles.tabular}`}>
-                    {selectedLesson ? visibleNotes.length : 0}
+                  <p>
+                    {selectedLesson
+                      ? "Pause no momento atual e registre uma ideia com seu timestamp."
+                      : "Selecione uma aula para começar a anotar."}
+                  </p>
+                  <span className={`${styles.quickCaptureCount} ${styles.tabular}`}>
+                    {selectedLesson ? visibleNotes.length : 0} notas nesta aula
                   </span>
                 </div>
                 {selectedLesson && (
@@ -2384,10 +2383,10 @@ export default function WorkspaceShell({
                     type="button"
                     onClick={beginNewNote}
                   >
-                    <span aria-hidden="true">＋</span> Adicionar nota
+                    <span aria-hidden="true">＋</span> Anotar momento
                   </button>
                 )}
-              </div>
+              </section>
 
               {noteEditor && selectedLesson && (
                 <form className={styles.noteEditor} onSubmit={saveNote}>
@@ -2474,93 +2473,6 @@ export default function WorkspaceShell({
                   {noteActionError}
                 </p>
               )}
-
-              {selectedLesson && visibleNotesState === "loading" && (
-                <div className={styles.notesLoadState} role="status">
-                  Carregando notas da aula…
-                </div>
-              )}
-              {selectedLesson && visibleNotesState === "error" && (
-                <div className={styles.notesLoadError} role="alert">
-                  <span>{visibleNotesError}</span>
-                  <button
-                    className={styles.retryButton}
-                    type="button"
-                    onClick={() => setNotesReloadKey((key) => key + 1)}
-                  >
-                    Tentar novamente
-                  </button>
-                </div>
-              )}
-              {selectedLesson && visibleNotesState === "ready" && visibleNotes.length === 0 && (
-                <div className={styles.notesEmpty}>
-                  <strong>Nenhuma nota nesta aula ainda.</strong>
-                  <p>Adicione uma nota geral ou ancore uma ideia em um timestamp.</p>
-                </div>
-              )}
-              {selectedLesson && visibleNotesState === "ready" && visibleNotes.length > 0 && (
-                <ul className={styles.noteList} aria-label="Notas da aula">
-                  {visibleNotes.map((note) => (
-                    <li
-                      key={note.id}
-                      ref={(element) => {
-                        if (element) {
-                          noteElements.current.set(note.id, element);
-                        } else {
-                          noteElements.current.delete(note.id);
-                        }
-                      }}
-                      className={`${styles.noteItem} ${highlightedNoteId === note.id ? styles.noteItemActive : ""}`}
-                      aria-current={
-                        highlightedNoteId === note.id ? "time" : undefined
-                      }
-                    >
-                      <div className={styles.noteItemHeader}>
-                        {note.timestampSeconds === null ? (
-                          <span className={styles.noteGeneralBadge}>
-                            Nota geral
-                          </span>
-                        ) : (
-                          <button
-                            className={`${styles.noteTimestampBadge} ${styles.tabular}`}
-                            type="button"
-                            aria-label={`Ir para ${formatDuration(note.timestampSeconds)}`}
-                            onClick={() => seekToNote(note)}
-                          >
-                            [{formatDuration(note.timestampSeconds)}]
-                          </button>
-                        )}
-                        <div className={styles.noteItemActions}>
-                          <button
-                            className={styles.noteTextAction}
-                            type="button"
-                            aria-label="Editar nota"
-                            onClick={() => beginEditNote(note)}
-                          >
-                            Editar
-                          </button>
-                          <button
-                            className={styles.noteTextAction}
-                            type="button"
-                            aria-label="Excluir nota"
-                            disabled={noteActionBusy}
-                            onClick={() => void deleteNote(note.id)}
-                          >
-                            Excluir
-                          </button>
-                        </div>
-                      </div>
-                      <p className={styles.noteContent}>{note.contentMd}</p>
-                      <TopicMarkerLinks contentMarkdown={note.contentMd} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className={styles.canvasFooter}>
-                <span><span className={styles.footerDot} /> Salvamento automático ativo</span>
-                <span className={styles.tabular}>Última atividade agora</span>
-              </div>
             </>
           ) : (
             <div className={styles.workspaceEmptyState}>
@@ -2603,35 +2515,78 @@ export default function WorkspaceShell({
           )}
         </section>
 
-        {dockOpen ? (
-          <aside className={styles.dock} aria-label="Dock contextual">
-            <div className={styles.dockTopActions}>
-              <span className={styles.dockContextLabel}>CONTEXTO DA AULA</span>
-              <button
-                className={styles.iconButton}
-                type="button"
-                aria-label="Recolher dock contextual"
-                onClick={() => setDockOpen(false)}
-              >
-                »
-              </button>
-            </div>
-            <ResourceDock onOpenSpec={showPlannedSpec} />
-            <div className={styles.citationFootnote}>
-              <CitationChip state="empty" onOpenSpec={showPlannedSpec} />
-            </div>
-          </aside>
-        ) : (
-          <button
-            className={styles.openDockButton}
-            type="button"
-            aria-label="Expandir dock contextual"
-            onClick={() => setDockOpen(true)}
-          >
-            <span aria-hidden="true">‹</span>
-            Recursos
-          </button>
-        )}
+        <aside className={styles.notesColumn} aria-label="Notas e recursos">
+          <PlaylistNotesPanel
+            mode={activeView === "notes" ? "playlist" : "lesson"}
+            playlistId={selectedPlaylistId}
+            lessonId={selectedLesson?.id ?? null}
+            lessonTitle={selectedLesson?.title ?? null}
+            lessonPosition={selectedLesson?.position ?? null}
+            lessonNoteCount={visibleNotes.length}
+            lessonNotes={visibleNotes}
+            lessonNotesState={visibleNotesState}
+            lessonNotesError={visibleNotesError}
+            noteActionBusy={noteActionBusy}
+            activeNoteId={highlightedNoteId}
+            playerError={playerError}
+            pauseAndCaptureTimestamp={pauseAndCaptureTimestamp}
+            onSeekNote={seekToNote}
+            onEditNote={(noteId) => {
+              const note = visibleNotes.find((item) => item.id === noteId);
+              if (note) {
+                beginEditNote(note);
+              }
+            }}
+            onDeleteNote={(noteId) => void deleteNote(noteId)}
+            onRetryLessonNotes={() =>
+              setNotesReloadKey((key) => key + 1)
+            }
+            onNoteCreated={(item) => {
+              if (selectedLessonIdRef.current !== item.lessonId) {
+                return;
+              }
+              notesRequestRevision.current += 1;
+              setNotes((current) =>
+                sortLessonNotes([
+                  ...current.filter((note) => note.id !== item.id),
+                  item,
+                ]),
+              );
+              setNotesLessonId(item.lessonId);
+              setNotesState("ready");
+              setNotesError(null);
+            }}
+          />
+          {dockOpen ? (
+            <section className={styles.dock} aria-label="Dock contextual">
+              <div className={styles.dockTopActions}>
+                <span className={styles.dockContextLabel}>CONTEXTO DA AULA</span>
+                <button
+                  className={styles.iconButton}
+                  type="button"
+                  aria-label="Recolher dock contextual"
+                  onClick={() => setDockOpen(false)}
+                >
+                  »
+                </button>
+              </div>
+              <ResourceDock onOpenSpec={showPlannedSpec} />
+              <div className={styles.citationFootnote}>
+                <CitationChip state="empty" onOpenSpec={showPlannedSpec} />
+              </div>
+            </section>
+          ) : (
+            <button
+              className={styles.openDockButton}
+              type="button"
+              aria-label="Expandir dock contextual"
+              onClick={() => setDockOpen(true)}
+            >
+              <span aria-hidden="true">‹</span>
+              Recursos
+            </button>
+          )}
+        </aside>
       </div>
     </main>
   );

@@ -262,7 +262,7 @@ describe("workspace lesson notes", () => {
     });
     render(<WorkspaceShell />);
     await selectLesson();
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar nota" }));
+    fireEvent.click(screen.getByRole("button", { name: "Anotar momento" }));
 
     expect(playerSync.pauseAndCaptureTimestamp).toHaveBeenCalledOnce();
     expect(
@@ -310,7 +310,7 @@ describe("workspace lesson notes", () => {
     });
     render(<WorkspaceShell />);
     await selectLesson();
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar nota" }));
+    fireEvent.click(screen.getByRole("button", { name: "Anotar momento" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Nota geral" }));
     fireEvent.change(screen.getByLabelText("Conteúdo da nota"), {
       target: { value: "Uma nota sem timestamp." },
@@ -496,7 +496,7 @@ describe("workspace lesson notes", () => {
     expect(
       screen.getByRole("link", { name: "Abrir no YouTube" }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar nota" }));
+    fireEvent.click(screen.getByRole("button", { name: "Anotar momento" }));
 
     expect(playerSync.pauseAndCaptureTimestamp).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Timestamp da nota"), {

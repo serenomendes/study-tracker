@@ -200,7 +200,7 @@ describe("workspace playlist notes panel", () => {
 
     const panel = await screen.findByRole("region", { name: "Painel de notas" });
     const searchInput = within(panel).getByRole("searchbox", {
-      name: "Buscar notas",
+      name: "Pesquisar notas",
     });
     await waitFor(() => expect(document.activeElement).toBe(searchInput));
     expect(player.videoIds.slice(playerIdCount).every(
@@ -240,7 +240,7 @@ describe("workspace playlist notes panel", () => {
     const initialRequestCount = listRequests.length;
 
     fireEvent.change(
-      within(panel).getByRole("searchbox", { name: "Buscar notas" }),
+      within(panel).getByRole("searchbox", { name: "Pesquisar notas" }),
       { target: { value: "  clorofila  " } },
     );
 
